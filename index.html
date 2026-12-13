@@ -1,0 +1,1619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Warehouse Ops • ISBN Packing, Box QC & Check Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+
+    :root {
+      --bg-dark: #070b14;
+      --card-bg: #111827;
+      --card-border: #1e293b;
+      --accent: #3b82f6;
+      --success: #10b981;
+      --danger: #f43f5e;
+      --warn: #f59e0b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at 15% 0%, rgba(59, 130, 246, 0.14), transparent 42%),
+        radial-gradient(circle at 88% 5%, rgba(16, 185, 129, 0.09), transparent 38%),
+        var(--bg-dark);
+      color: #f8fafc;
+      min-height: 100vh;
+      padding-bottom: 4.5rem;
+    }
+
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+    .glass-nav {
+      background: rgba(7, 11, 20, 0.92);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    .ui-card {
+      background: linear-gradient(165deg, rgba(23, 32, 51, 0.92), rgba(13, 19, 33, 0.96));
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      box-shadow: 0 10px 26px -10px rgba(0, 0, 0, 0.55);
+    }
+
+    .btn-blue {
+      background: linear-gradient(135deg, #3b82f6, #2563eb);
+      transition: filter 0.15s ease, transform 0.12s ease;
+    }
+    .btn-blue:hover { filter: brightness(1.08); }
+    .btn-blue:active { transform: scale(0.98); }
+
+    .btn-green {
+      background: linear-gradient(135deg, #10b981, #059669);
+      transition: filter 0.15s ease, transform 0.12s ease;
+    }
+    .btn-green:hover { filter: brightness(1.08); }
+    .btn-green:active { transform: scale(0.98); }
+
+    .inp-box {
+      background: #060911;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      color: #fff;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .inp-box:focus {
+      outline: none;
+      border-color: #60a5fa;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+    }
+
+    #stock-reader video, #qc-reader video {
+      border-radius: 10px;
+      object-fit: cover !important;
+    }
+    #stock-reader__dashboard_section_csr span,
+    #stock-reader__dashboard_section_swaplink,
+    #qc-reader__dashboard_section_csr span,
+    #qc-reader__dashboard_section_swaplink {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header & 3-Page Navigation -->
+  <header class="glass-nav sticky top-0 z-30">
+    <div class="max-w-2xl mx-auto px-4 py-3 space-y-2.5">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <h1 class="text-base font-extrabold text-white tracking-tight">Warehouse Ops</h1>
+          <p class="text-[11px] text-slate-400">
+            Sync: <span id="syncStatusText" class="text-amber-300 font-semibold">Local Only</span> •
+            Delay: <span id="delayBadgeText" class="text-sky-300 font-mono font-bold">2.5s</span>
+          </p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="toggleSyncModal()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-indigo-300">
+            ☁️ Sync
+          </button>
+          <button id="exportBtn" onclick="exportCurrentViewExcel()" class="btn-green px-3.5 py-2 rounded-lg text-xs font-extrabold text-white">
+            Export Stock Excel
+          </button>
+        </div>
+      </div>
+
+      <!-- 3 Pages Switcher -->
+      <div class="grid grid-cols-3 gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-slate-800">
+        <button onclick="switchPage(1)" id="tab1" class="py-2 px-2 rounded-lg text-xs font-bold btn-blue text-white">
+          1. ISBN Packing
+        </button>
+        <button onclick="switchPage(2)" id="tab2" class="py-2 px-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white">
+          2. Box QC
+        </button>
+        <button onclick="switchPage(3)" id="tab3" class="py-2 px-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white">
+          3. Check Status
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================= -->
+  <!-- PAGE 1: ISBN ADD / PACKING SCAN                           -->
+  <!-- ========================================================= -->
+  <main id="page-1" class="max-w-2xl mx-auto px-4 pt-4 space-y-4">
+
+    <div class="ui-card p-4 flex items-center justify-between gap-2 flex-wrap">
+      <div>
+        <div class="text-sm font-bold text-white">
+          ISBN Count: <span id="stockMasterCount" class="text-blue-400 font-extrabold">0 ISBNs</span>
+        </div>
+        <div id="stockFileLabel" class="text-xs text-slate-400 font-mono truncate max-w-[220px]">No stock file</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <label class="cursor-pointer btn-blue px-3 py-2 rounded-lg text-xs font-bold text-white">
+          Upload Stock
+          <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleStockUpload(event)" />
+        </label>
+        <button onclick="clearStockMaster()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">
+          Reset
+        </button>
+      </div>
+    </div>
+
+    <div class="ui-card p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Scan / Add ISBN Packing</span>
+        <button id="stockCamBtn" onclick="toggleCam('stock')" class="btn-green px-3 py-1.5 rounded-lg text-xs font-bold text-white">
+          Start Camera
+        </button>
+      </div>
+
+      <div id="stockCamBox" class="hidden rounded-xl overflow-hidden bg-black border border-slate-800">
+        <div id="stock-reader" class="w-full"></div>
+      </div>
+
+      <form onsubmit="handleStockManual(event)" class="flex gap-2">
+        <input
+          type="text"
+          id="stockManualInput"
+          inputmode="numeric"
+          placeholder="Scan or type ISBN..."
+          class="flex-1 inp-box px-3.5 py-2.5 text-sm font-mono placeholder-slate-500"
+        />
+        <button type="submit" class="btn-blue px-4 py-2.5 rounded-lg text-xs font-extrabold text-white">
+          Check
+        </button>
+      </form>
+
+      <div id="stockResultBox" class="hidden rounded-xl p-3 border">
+        <div class="flex items-center justify-between">
+          <div>
+            <div id="stockResultTag" class="text-[11px] font-extrabold uppercase"></div>
+            <div id="stockResultIsbn" class="font-mono font-bold text-base text-white"></div>
+          </div>
+          <div class="text-right">
+            <div class="text-[10px] uppercase text-slate-400">Stock</div>
+            <div id="stockResultQty" class="text-2xl font-extrabold font-mono"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ui-card p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div class="text-xs font-bold text-slate-300">
+          Scanned: <span id="stAllCnt" class="text-white">0</span> •
+          OK: <span id="stOkCnt" class="text-emerald-400">0</span> •
+          Reject: <span id="stRejCnt" class="text-rose-400">0</span>
+        </div>
+        <div class="flex gap-1.5">
+          <button onclick="copyStockOk()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300">
+            Copy OK
+          </button>
+          <button onclick="clearStockScans()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-400">
+            Clear
+          </button>
+        </div>
+      </div>
+
+      <div id="stockScanList" class="space-y-1.5 max-h-72 overflow-y-auto text-xs">
+        <div class="text-slate-500 py-4 text-center">Abhi koi ISBN scan nahi hua hai.</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ========================================================= -->
+  <!-- PAGE 2: BOX QC SCANNER                                      -->
+  <!-- ========================================================= -->
+  <main id="page-2" class="hidden max-w-2xl mx-auto px-4 pt-4 space-y-4">
+
+    <div class="ui-card p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <div class="text-sm font-bold text-white">
+            Packing Sheet: <span id="boxCountText" class="text-blue-400 font-extrabold">0 Boxes</span>
+          </div>
+          <div id="fileNameText" class="text-xs text-slate-400 font-mono truncate max-w-[230px]">No file uploaded</div>
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="cursor-pointer btn-blue px-3.5 py-2 rounded-lg text-xs font-bold text-white">
+            Upload Sheet
+            <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleSheetUpload(event)" />
+          </label>
+          <button onclick="clearQcData()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">
+            Reset
+          </button>
+        </div>
+      </div>
+      <div id="boxChips" class="flex gap-1.5 overflow-x-auto pb-1"></div>
+    </div>
+
+    <div class="ui-card p-4 space-y-3">
+      <label class="block text-xs font-bold uppercase tracking-wider text-slate-400">
+        Box Series
+      </label>
+      <div class="flex gap-2">
+        <input
+          type="text"
+          id="boxSeriesInput"
+          list="boxSeriesList"
+          placeholder="Box Series likhein (e.g. 1U, 2U)..."
+          onkeydown="if(event.key==='Enter'){ event.preventDefault(); openBox(); }"
+          class="flex-1 inp-box px-3.5 py-2.5 text-sm font-mono font-bold uppercase placeholder-slate-500"
+        />
+        <datalist id="boxSeriesList"></datalist>
+        <button onclick="openBox()" class="btn-blue px-4 py-2.5 rounded-lg text-xs font-extrabold text-white shrink-0">
+          Open Box
+        </button>
+      </div>
+      <div id="boxMessage" class="hidden text-xs font-semibold text-rose-400"></div>
+    </div>
+
+    <div id="boxDetailCard" class="hidden ui-card p-4 space-y-4 border-blue-500/40">
+
+      <div class="border-b border-slate-800 pb-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-bold text-blue-400 uppercase">Box Series:</span>
+            <span id="detSeries" class="font-mono font-extrabold text-base text-white"></span>
+            <span class="text-xs text-slate-400">(BOX NO: <span id="detBoxNo" class="font-mono text-slate-200"></span>)</span>
+            <span id="detColZBadge" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">Col Z: -</span>
+          </div>
+          <div class="text-right bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg shrink-0">
+            <div class="text-[10px] uppercase text-slate-400">Case Qty</div>
+            <div id="detCaseQty" class="text-lg font-extrabold text-blue-400 font-mono">0</div>
+          </div>
+        </div>
+
+        <div class="text-xs space-y-1 text-slate-300">
+          <div><span class="text-slate-400">Label ISBN / FNSKU (Col E):</span> <strong id="detExpectedIsbn" class="font-mono text-amber-300"></strong></div>
+          <div><span class="text-slate-400">Title:</span> <strong id="detTitle" class="text-white"></strong></div>
+          <div><span class="text-slate-400">Author:</span> <strong id="detAuthor" class="text-sky-300"></strong></div>
+          <div class="flex flex-wrap gap-x-4 gap-y-1 pt-0.5 text-slate-400">
+            <span>Weight: <strong id="detWeight" class="text-slate-200 font-mono"></strong></span>
+            <span>Location: <strong id="detLocation" class="text-slate-200 font-mono"></strong></span>
+            <span>Packer: <strong id="detPacker" class="text-slate-200"></strong></span>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 flex-wrap pt-1">
+          <p class="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+            Title, Author &amp; Weight manually match karein. Col E (ISBN/FNSKU) &amp; Case Qty auto-match honge.
+          </p>
+          <button onclick="toggleActiveBoxCheckStatus()" id="toggleCheckBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-amber-300">
+            Mark Col Z: Check
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-slate-400 font-semibold">Case Qty &amp; Label ISBN Match:</span>
+          <span id="matchQtyText" class="font-mono font-extrabold text-sm text-white">0 / 0</span>
+        </div>
+        <div id="matchStatusBanner" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-slate-900 text-slate-300">
+          ISBN / FNSKU scan karein...
+        </div>
+        <div id="scanCooldownBanner" class="hidden text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/35">
+          ⏳ Book hatayein — <span id="cooldownSecLeft">2.5</span>s baad agla scan hoga
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Scan Label ISBN / FNSKU</span>
+          <button id="qcCamBtn" onclick="toggleCam('qc')" class="btn-green px-3 py-1.5 rounded-lg text-xs font-bold text-white">
+            Start Camera
+          </button>
+        </div>
+
+        <div id="qcCamBox" class="hidden rounded-xl overflow-hidden bg-black border border-slate-800">
+          <div id="qc-reader" class="w-full"></div>
+        </div>
+
+        <form onsubmit="handleScanSubmit(event)" class="flex gap-2">
+          <input
+            type="text"
+            id="scanIsbnInput"
+            inputmode="numeric"
+            placeholder="Scan or type ISBN / FNSKU..."
+            class="flex-1 inp-box px-3.5 py-2.5 text-sm font-mono placeholder-slate-500"
+          />
+          <button type="submit" class="btn-green px-4 py-2.5 rounded-lg text-xs font-extrabold text-white">
+            Scan
+          </button>
+        </form>
+
+        <div id="scannedList" class="space-y-1.5 max-h-48 overflow-y-auto pt-1"></div>
+
+        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
+          <button onclick="resetBoxScans()" class="py-2.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">
+            Clear Scans
+          </button>
+          <button onclick="saveBoxQc()" class="btn-blue py-2.5 px-3 rounded-lg text-xs font-extrabold text-white">
+            Save Box QC
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ui-card p-4 space-y-2.5">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Saved QC Boxes (<span id="savedCount">0</span>)</h2>
+      <div id="savedList" class="space-y-2 text-xs">
+        <div class="text-slate-500 py-3 text-center">Abhi koi box QC save nahi hua hai.</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ========================================================= -->
+  <!-- PAGE 3: COL Z "CHECK" BOXES — BOX NO & QC STATUS (OK/PENDING) -->
+  <!-- ========================================================= -->
+  <main id="page-3" class="hidden max-w-2xl mx-auto px-4 pt-4 space-y-4">
+
+    <div class="ui-card p-4 space-y-2">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <h2 class="text-sm font-extrabold text-white">Important "Check" Boxes (Column Z)</h2>
+          <p class="text-xs text-slate-400">Jin boxes me Column Z <strong class="text-amber-300">Check</strong> hai, unka Box No aur QC status (OK / PENDING)</p>
+        </div>
+        <div class="flex gap-2 text-xs font-bold">
+          <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30">
+            Check Boxes: <span id="p3CheckCount">0</span>
+          </span>
+          <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            OK: <span id="p3OkCount">0</span>
+          </span>
+          <span class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30">
+            Pending: <span id="p3PendingCount">0</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div id="checkBoxesList" class="space-y-2.5 text-xs">
+      <div class="ui-card p-6 text-center text-slate-400">
+        Sheet upload karein ya kisi box ko <strong class="text-amber-300">Check</strong> mark karein.
+      </div>
+    </div>
+  </main>
+
+  <!-- ========================================================= -->
+  <!-- SYNC & SCAN SETTINGS MODAL (GITHUB sync_state.json + ALERTS) -->
+  <!-- ========================================================= -->
+  <div id="syncModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="ui-card w-full max-w-md p-4 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-white">GitHub Sync (Phone ↔ Laptop) &amp; Alerts</h3>
+        <button onclick="toggleSyncModal()" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
+      </div>
+
+      <div class="space-y-2 text-xs">
+        <label class="block text-slate-300 font-bold">GitHub Repository (owner/repo)</label>
+        <input
+          type="text"
+          id="ghRepoInput"
+          placeholder="e.g. 01001-sachin/warehouse-ops"
+          onchange="updateScanSettings()"
+          class="w-full inp-box px-3 py-2 text-xs font-mono"
+        />
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-slate-300 font-bold">Branch</label>
+            <input
+              type="text"
+              id="ghBranchInput"
+              placeholder="main"
+              onchange="updateScanSettings()"
+              class="w-full inp-box px-3 py-2 text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label class="block text-slate-300 font-bold">Room Tag</label>
+            <input
+              type="text"
+              id="syncRoomInput"
+              placeholder="DEFAULT"
+              onchange="updateScanSettings()"
+              class="w-full inp-box px-3 py-2 text-xs font-mono uppercase"
+            />
+          </div>
+        </div>
+
+        <label class="block text-slate-300 font-bold">GitHub Token (Fine-grained PAT: Contents Read &amp; Write)</label>
+        <input
+          type="password"
+          id="ghTokenInput"
+          placeholder="github_pat_..."
+          onchange="updateScanSettings()"
+          class="w-full inp-box px-3 py-2 text-xs font-mono"
+        />
+
+        <p class="text-[11px] text-slate-400 leading-relaxed">
+          Phone se <strong class="text-indigo-300">Push to GitHub</strong> karne par <code class="text-amber-300">sync_state.json</code> update hota hai; Laptop par <strong class="text-emerald-300">Pull from GitHub</strong> karne par wahi state load ho jaati hai.
+        </p>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button onclick="pushToCloud()" class="btn-blue py-2 px-3 rounded-lg text-xs font-extrabold text-white">
+            ⬆️ Push to GitHub
+          </button>
+          <button onclick="pullFromCloud()" class="btn-green py-2 px-3 rounded-lg text-xs font-extrabold text-white">
+            ⬇️ Pull from GitHub
+          </button>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-800 pt-3 space-y-2.5 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="text-slate-300 font-bold">Same-Label Scan Delay (2–3 sec)</span>
+          <select id="scanDelaySelect" onchange="updateScanSettings()" class="inp-box px-2.5 py-1.5 text-xs font-mono font-bold">
+            <option value="2000">2.0 sec</option>
+            <option value="2500" selected>2.5 sec</option>
+            <option value="3000">3.0 sec</option>
+          </select>
+        </div>
+
+        <div class="flex items-center justify-between">
+          <span class="text-slate-300 font-bold">Voice Announcement (Match / Reject)</span>
+          <input type="checkbox" id="voiceToggle" checked onchange="updateScanSettings()" class="w-4 h-4 accent-emerald-500" />
+        </div>
+
+        <div class="flex items-center justify-between">
+          <span class="text-slate-300 font-bold">Vibration Alert</span>
+          <input type="checkbox" id="vibrateToggle" checked onchange="updateScanSettings()" class="w-4 h-4 accent-blue-500" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE = {
+      STOCK_MASTER: 'wh_gh_stock_master_v1',
+      STOCK_FILE: 'wh_gh_stock_file_v1',
+      STOCK_SCANS: 'wh_gh_stock_scans_v1',
+      BOXES: 'wh_gh_boxes_v1',
+      FILE: 'wh_gh_file_v1',
+      SAVED: 'wh_gh_saved_v1',
+      ACTIVE: 'wh_gh_active_v1',
+      DRAFTS: 'wh_gh_drafts_v1',
+      PAGE: 'wh_gh_page_v1',
+      SETTINGS: 'wh_gh_settings_v1'
+    };
+
+    let currentPage = 1;
+    let stockMaster = {};
+    let stockFile = 'No stock file';
+    let stockScans = [];
+
+    let boxesMap = {};
+    let fileName = 'No file uploaded';
+    let savedQc = {};
+    let activeSeries = '';
+    let drafts = {};
+
+    let settings = {
+      ghRepo: '',
+      ghBranch: 'main',
+      ghToken: '',
+      room: 'DEFAULT',
+      delayMs: 2500,
+      voice: true,
+      vibrate: true
+    };
+
+    let activeQr = null;
+    let activeCamMode = null;
+    let lastScanCode = '';
+    let lastScanTimestamp = 0;
+    let cooldownInterval = null;
+
+    const bcChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('wh_ops_gh_channel') : null;
+    if (bcChannel) {
+      bcChannel.onmessage = (ev) => {
+        if (ev.data && ev.data.type === 'DATA_UPDATED') {
+          reloadAllFromStorage();
+        }
+      };
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      try {
+        const savedSet = JSON.parse(localStorage.getItem(STORAGE.SETTINGS) || '{}');
+        settings = { ...settings, ...savedSet };
+      } catch (e) {}
+
+      document.getElementById('ghRepoInput').value = settings.ghRepo || '';
+      document.getElementById('ghBranchInput').value = settings.ghBranch || 'main';
+      document.getElementById('ghTokenInput').value = settings.ghToken || '';
+      document.getElementById('syncRoomInput').value = settings.room || 'DEFAULT';
+      document.getElementById('scanDelaySelect').value = String(settings.delayMs || 2500);
+      document.getElementById('voiceToggle').checked = Boolean(settings.voice);
+      document.getElementById('vibrateToggle').checked = Boolean(settings.vibrate);
+      updateSyncStatusLabel();
+
+      reloadAllFromStorage();
+
+      const savedPage = parseInt(localStorage.getItem(STORAGE.PAGE) || '1', 10);
+      if ([1, 2, 3].includes(savedPage)) {
+        switchPage(savedPage, false);
+      }
+    });
+
+    function reloadAllFromStorage() {
+      stockMaster = JSON.parse(localStorage.getItem(STORAGE.STOCK_MASTER) || '{}');
+      stockFile = localStorage.getItem(STORAGE.STOCK_FILE) || 'No stock file';
+      stockScans = JSON.parse(localStorage.getItem(STORAGE.STOCK_SCANS) || '[]');
+
+      boxesMap = JSON.parse(localStorage.getItem(STORAGE.BOXES) || '{}');
+      fileName = localStorage.getItem(STORAGE.FILE) || 'No file uploaded';
+      savedQc = JSON.parse(localStorage.getItem(STORAGE.SAVED) || '{}');
+      drafts = JSON.parse(localStorage.getItem(STORAGE.DRAFTS) || '{}');
+      activeSeries = localStorage.getItem(STORAGE.ACTIVE) || '';
+
+      renderStockHeader();
+      renderStockScans();
+      renderHeaderAndChips();
+      renderSavedList();
+      renderCheckStatusPage();
+
+      if (activeSeries && boxesMap[activeSeries]) {
+        document.getElementById('boxSeriesInput').value = activeSeries;
+        showBox(activeSeries);
+      }
+    }
+
+    function notifyLocalPeers() {
+      if (bcChannel) {
+        bcChannel.postMessage({ type: 'DATA_UPDATED', at: Date.now() });
+      }
+    }
+
+    // =========================================================
+    // VOICE + VIBRATION + 2.5s COOLDOWN FEEDBACK
+    // =========================================================
+    function speakAlert(text) {
+      if (!settings.voice || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'en-IN';
+        utter.rate = 1.05;
+        window.speechSynthesis.speak(utter);
+      } catch (e) {}
+    }
+
+    function vibrateAlert(pattern) {
+      if (!settings.vibrate || !navigator.vibrate) return;
+      try { navigator.vibrate(pattern); } catch (e) {}
+    }
+
+    function playTone(isOk) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        if (isOk) {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.08);
+          gain.gain.setValueAtTime(0.16, ctx.currentTime);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.16);
+        } else {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(180, ctx.currentTime);
+          gain.gain.setValueAtTime(0.22, ctx.currentTime);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.32);
+        }
+      } catch (e) {}
+    }
+
+    function triggerScanFeedback(isOk, spokenMessage) {
+      playTone(isOk);
+      vibrateAlert(isOk ? [90] : [220, 90, 220]);
+      if (spokenMessage) speakAlert(spokenMessage);
+    }
+
+    function startCooldownIndicator(durationMs) {
+      const banner = document.getElementById('scanCooldownBanner');
+      const secEl = document.getElementById('cooldownSecLeft');
+      if (!banner || !secEl) return;
+
+      clearInterval(cooldownInterval);
+      const endAt = Date.now() + durationMs;
+      banner.classList.remove('hidden');
+
+      const tick = () => {
+        const leftMs = Math.max(0, endAt - Date.now());
+        secEl.textContent = (leftMs / 1000).toFixed(1);
+        if (leftMs <= 0) {
+          clearInterval(cooldownInterval);
+          banner.classList.add('hidden');
+        }
+      };
+      tick();
+      cooldownInterval = setInterval(tick, 100);
+    }
+
+    function canAcceptScan(code) {
+      const now = Date.now();
+      const delay = Number(settings.delayMs) || 2500;
+      if (code === lastScanCode && (now - lastScanTimestamp) < delay) {
+        startCooldownIndicator(delay - (now - lastScanTimestamp));
+        return false;
+      }
+      lastScanCode = code;
+      lastScanTimestamp = now;
+      startCooldownIndicator(delay);
+      return true;
+    }
+
+    // =========================================================
+    // GITHUB REPO SYNC (sync_state.json)
+    // =========================================================
+    function toggleSyncModal() {
+      document.getElementById('syncModal').classList.toggle('hidden');
+    }
+
+    function updateScanSettings() {
+      settings.ghRepo = (document.getElementById('ghRepoInput').value || '').trim();
+      settings.ghBranch = (document.getElementById('ghBranchInput').value || 'main').trim() || 'main';
+      settings.ghToken = (document.getElementById('ghTokenInput').value || '').trim();
+      settings.room = (document.getElementById('syncRoomInput').value || 'DEFAULT').trim().toUpperCase();
+      settings.delayMs = parseInt(document.getElementById('scanDelaySelect').value || '2500', 10);
+      settings.voice = document.getElementById('voiceToggle').checked;
+      settings.vibrate = document.getElementById('vibrateToggle').checked;
+      localStorage.setItem(STORAGE.SETTINGS, JSON.stringify(settings));
+      updateSyncStatusLabel();
+    }
+
+    function updateSyncStatusLabel() {
+      const el = document.getElementById('syncStatusText');
+      const dEl = document.getElementById('delayBadgeText');
+      if (dEl) dEl.textContent = `${((settings.delayMs || 2500) / 1000).toFixed(1)}s`;
+      if (!el) return;
+      if (settings.ghRepo) {
+        el.textContent = `GitHub (${settings.ghRepo})`;
+        el.className = 'text-emerald-300 font-semibold';
+      } else {
+        el.textContent = 'Local Only';
+        el.className = 'text-amber-300 font-semibold';
+      }
+    }
+
+    function buildSyncPayload() {
+      return {
+        room: settings.room,
+        updatedAt: new Date().toISOString(),
+        stockMaster,
+        stockFile,
+        stockScans,
+        boxesMap,
+        fileName,
+        savedQc,
+        activeSeries,
+        drafts
+      };
+    }
+
+    function applySyncPayload(data) {
+      if (!data) return;
+      if (data.stockMaster) {
+        stockMaster = data.stockMaster;
+        localStorage.setItem(STORAGE.STOCK_MASTER, JSON.stringify(stockMaster));
+      }
+      if (typeof data.stockFile === 'string') {
+        stockFile = data.stockFile;
+        localStorage.setItem(STORAGE.STOCK_FILE, stockFile);
+      }
+      if (Array.isArray(data.stockScans)) {
+        stockScans = data.stockScans;
+        localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
+      }
+      if (data.boxesMap) {
+        boxesMap = data.boxesMap;
+        localStorage.setItem(STORAGE.BOXES, JSON.stringify(boxesMap));
+      }
+      if (typeof data.fileName === 'string') {
+        fileName = data.fileName;
+        localStorage.setItem(STORAGE.FILE, fileName);
+      }
+      if (data.savedQc) {
+        savedQc = data.savedQc;
+        localStorage.setItem(STORAGE.SAVED, JSON.stringify(savedQc));
+      }
+      if (data.drafts) {
+        drafts = data.drafts;
+        localStorage.setItem(STORAGE.DRAFTS, JSON.stringify(drafts));
+      }
+      if (typeof data.activeSeries === 'string') {
+        activeSeries = data.activeSeries;
+        localStorage.setItem(STORAGE.ACTIVE, activeSeries);
+      }
+      reloadAllFromStorage();
+      notifyLocalPeers();
+    }
+
+    function toBase64Utf8(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function fromBase64Utf8(b64) {
+      const clean = b64.replace(/\s+/g, '');
+      const bin = atob(clean);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    async function pushToCloud() {
+      updateScanSettings();
+      const repo = settings.ghRepo;
+      const branch = settings.ghBranch || 'main';
+      const token = settings.ghToken;
+
+      if (!repo || !token) {
+        alert('GitHub Repository (owner/repo) aur Token daalein.');
+        return;
+      }
+
+      try {
+        const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json`;
+        const headers = {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        };
+
+        let sha = undefined;
+        const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}`, { headers });
+        if (getRes.ok) {
+          const existing = await getRes.json();
+          sha = existing.sha;
+        }
+
+        const jsonStr = JSON.stringify(buildSyncPayload(), null, 2);
+        const putRes = await fetch(apiUrl, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            message: `Sync state (${new Date().toISOString()})`,
+            content: toBase64Utf8(jsonStr),
+            branch,
+            ...(sha ? { sha } : {})
+          })
+        });
+
+        if (!putRes.ok) {
+          const errText = await putRes.text();
+          throw new Error(`HTTP ${putRes.status}: ${errText}`);
+        }
+
+        speakAlert('Uploaded to GitHub');
+        alert('Data GitHub sync_state.json me save ho gaya!');
+      } catch (err) {
+        alert('GitHub Push error: ' + err.message);
+      }
+    }
+
+    async function pullFromCloud() {
+      updateScanSettings();
+      const repo = settings.ghRepo;
+      const branch = settings.ghBranch || 'main';
+      const token = settings.ghToken;
+
+      if (!repo) {
+        alert('GitHub Repository (owner/repo) daalein.');
+        return;
+      }
+
+      try {
+        const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json?ref=${encodeURIComponent(branch)}`;
+        const headers = {
+          'Accept': 'application/vnd.github+json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        };
+
+        const res = await fetch(apiUrl, { headers });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const fileObj = await res.json();
+        const decoded = JSON.parse(fromBase64Utf8(fileObj.content || ''));
+        applySyncPayload(decoded);
+        speakAlert('Synced from GitHub');
+        toggleSyncModal();
+        alert('GitHub se latest data load ho gaya!');
+      } catch (err) {
+        alert('GitHub Pull error: ' + err.message);
+      }
+    }
+
+    // =========================================================
+    // NAVIGATION & EXCEL EXPORT
+    // =========================================================
+    async function switchPage(page, stopCamera = true) {
+      if (stopCamera) await stopCam();
+      currentPage = page;
+      localStorage.setItem(STORAGE.PAGE, String(page));
+
+      [1, 2, 3].forEach(p => {
+        document.getElementById(`page-${p}`).classList.toggle('hidden', p !== page);
+        document.getElementById(`tab${p}`).className = p === page
+          ? 'py-2 px-2 rounded-lg text-xs font-bold btn-blue text-white'
+          : 'py-2 px-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white';
+      });
+
+      const expBtn = document.getElementById('exportBtn');
+      if (page === 1) expBtn.textContent = 'Export Stock Excel';
+      else if (page === 2) expBtn.textContent = 'Export QC Excel';
+      else {
+        expBtn.textContent = 'Export Check Status';
+        renderCheckStatusPage();
+      }
+    }
+
+    function exportCurrentViewExcel() {
+      if (currentPage === 1) exportStockExcel();
+      else if (currentPage === 2) exportQcExcel();
+      else exportCheckStatusExcel();
+    }
+
+    function cleanVal(v) {
+      if (v === null || v === undefined) return '';
+      if (typeof v === 'number' && Number.isFinite(v)) return String(Math.round(v)).trim().toUpperCase();
+      return String(v).trim().toUpperCase().replace(/[^0-9A-Z_-]/g, '');
+    }
+
+    function formatDate(v) {
+      if (!v) return '';
+      if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10);
+      if (typeof v === 'number' && v > 25000) {
+        const d = new Date((v - 25569) * 86400 * 1000);
+        if (!isNaN(d)) return d.toISOString().slice(0, 10);
+      }
+      return String(v).trim().slice(0, 10);
+    }
+
+    function extractTitleAndAuthor(rawTitle, rawAuthorCol) {
+      const explicitAuthor = String(rawAuthorCol || '').trim();
+      const fullTitle = String(rawTitle || '').trim() || '-';
+      if (explicitAuthor) {
+        return { title: fullTitle, author: explicitAuthor };
+      }
+      const byMatch = fullTitle.match(/^(.+?)\s+(?:by|-|–|—)\s+([A-Za-z][A-Za-z\s.'-]{1,50})$/i);
+      if (byMatch) {
+        return { title: byMatch[1].trim(), author: byMatch[2].trim() };
+      }
+      return { title: fullTitle, author: '-' };
+    }
+
+    // =========================================================
+    // PAGE 1: STOCK SCAN LOGIC
+    // =========================================================
+    function handleStockUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+        const nextMap = {};
+        rows.forEach(r => {
+          const isbn = cleanVal(r[0]);
+          if (!isbn || ['ISBN', 'ISBN13', 'ISBN10'].includes(isbn)) return;
+          const qty = parseInt(String(r[1] ?? '0').replace(/[^0-9-]/g, ''), 10);
+          nextMap[isbn] = isNaN(qty) ? 0 : qty;
+        });
+        stockMaster = nextMap;
+        stockFile = file.name;
+        localStorage.setItem(STORAGE.STOCK_MASTER, JSON.stringify(stockMaster));
+        localStorage.setItem(STORAGE.STOCK_FILE, stockFile);
+        renderStockHeader();
+        notifyLocalPeers();
+      };
+      reader.readAsArrayBuffer(file);
+      e.target.value = '';
+    }
+
+    function renderStockHeader() {
+      document.getElementById('stockMasterCount').textContent = `${Object.keys(stockMaster).length} ISBNs`;
+      document.getElementById('stockFileLabel').textContent = stockFile;
+    }
+
+    function clearStockMaster() {
+      if (!confirm('Stock master data reset karein?')) return;
+      stockMaster = {};
+      stockFile = 'No stock file';
+      localStorage.removeItem(STORAGE.STOCK_MASTER);
+      localStorage.removeItem(STORAGE.STOCK_FILE);
+      renderStockHeader();
+      notifyLocalPeers();
+    }
+
+    function handleStockManual(e) {
+      e.preventDefault();
+      const inp = document.getElementById('stockManualInput');
+      if (!inp.value.trim()) return;
+      checkStockIsbn(inp.value);
+      inp.value = '';
+      inp.focus();
+    }
+
+    function checkStockIsbn(raw) {
+      const isbn = cleanVal(raw);
+      if (!isbn) return;
+      if (!canAcceptScan(`ST:${isbn}`)) return;
+
+      if (!Object.keys(stockMaster).length) {
+        triggerScanFeedback(false, 'No stock file');
+        alert('Pehle Stock Excel file upload karein.');
+        return;
+      }
+
+      const exists = Object.prototype.hasOwnProperty.call(stockMaster, isbn);
+      const qty = exists ? stockMaster[isbn] : 0;
+      const isOk = exists && qty > 0;
+
+      triggerScanFeedback(isOk, isOk ? 'OK packing' : 'Reject');
+
+      const box = document.getElementById('stockResultBox');
+      box.classList.remove('hidden', 'bg-emerald-950/70', 'border-emerald-700', 'bg-rose-950/70', 'border-rose-700');
+      if (isOk) {
+        box.classList.add('bg-emerald-950/70', 'border-emerald-700');
+        document.getElementById('stockResultTag').className = 'text-[11px] font-extrabold uppercase text-emerald-400';
+        document.getElementById('stockResultTag').textContent = 'OK - PACKING';
+        document.getElementById('stockResultQty').className = 'text-2xl font-extrabold font-mono text-emerald-400';
+      } else {
+        box.classList.add('bg-rose-950/70', 'border-rose-700');
+        document.getElementById('stockResultTag').className = 'text-[11px] font-extrabold uppercase text-rose-400';
+        document.getElementById('stockResultTag').textContent = exists ? 'REJECT (0 STOCK)' : 'NOT FOUND';
+        document.getElementById('stockResultQty').className = 'text-2xl font-extrabold font-mono text-rose-400';
+      }
+      document.getElementById('stockResultIsbn').textContent = isbn;
+      document.getElementById('stockResultQty').textContent = qty;
+
+      stockScans.unshift({
+        isbn,
+        stock: qty,
+        status: isOk ? 'OK - Packing' : 'REJECT',
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      });
+      localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
+      renderStockScans();
+      notifyLocalPeers();
+    }
+
+    function renderStockScans() {
+      const okCnt = stockScans.filter(x => x.status.startsWith('OK')).length;
+      const rejCnt = stockScans.length - okCnt;
+      document.getElementById('stAllCnt').textContent = stockScans.length;
+      document.getElementById('stOkCnt').textContent = okCnt;
+      document.getElementById('stRejCnt').textContent = rejCnt;
+
+      const el = document.getElementById('stockScanList');
+      if (!stockScans.length) {
+        el.innerHTML = `<div class="text-slate-500 py-4 text-center">Abhi koi ISBN scan nahi hua hai.</div>`;
+        return;
+      }
+
+      el.innerHTML = stockScans.map((item, idx) => {
+        const ok = item.status.startsWith('OK');
+        return `
+          <div class="flex items-center justify-between px-3 py-2 rounded-lg border ${ok ? 'bg-slate-900 border-slate-800' : 'bg-rose-950/40 border-rose-800'}">
+            <div>
+              <span class="font-mono font-bold text-white">${item.isbn}</span>
+              <span class="text-slate-400 ml-2">Stock: <strong class="${ok ? 'text-emerald-400' : 'text-rose-400'}">${item.stock}</strong></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="font-bold ${ok ? 'text-emerald-400' : 'text-rose-400'}">${item.status}</span>
+              <span class="text-slate-500 font-mono">${item.time}</span>
+              <button onclick="removeStockScan(${idx})" class="text-slate-400 hover:text-rose-400 font-bold px-1">&times;</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function removeStockScan(idx) {
+      stockScans.splice(idx, 1);
+      localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
+      renderStockScans();
+      notifyLocalPeers();
+    }
+
+    function clearStockScans() {
+      if (!stockScans.length || !confirm('Stock scan list clear karein?')) return;
+      stockScans = [];
+      localStorage.setItem(STORAGE.STOCK_SCANS, '[]');
+      document.getElementById('stockResultBox').classList.add('hidden');
+      renderStockScans();
+      notifyLocalPeers();
+    }
+
+    function copyStockOk() {
+      const okList = stockScans.filter(x => x.status.startsWith('OK')).map(x => x.isbn);
+      if (!okList.length) return alert('Koi OK ISBN nahi hai.');
+      navigator.clipboard.writeText(okList.join('\n'));
+    }
+
+    function exportStockExcel() {
+      if (!stockScans.length) return alert('Export karne ke liye stock scan data nahi hai.');
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(stockScans), 'Warehouse_Scan');
+      XLSX.writeFile(wb, `Packing_Scan_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
+    // =========================================================
+    // PAGE 2: BOX QC LOGIC (COL E LABEL ISBN/FNSKU + COL Z CHECK)
+    // =========================================================
+    function handleSheetUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+        if (!rows.length) return;
+
+        let cDate = 0, cPacker = 1, cBoxNo = 2, cSeries = 3, cScanIsbn = 4,
+            cQty = 5, cWeight = 6, cLoc = 9, cActualIsbn = 10, cFnskuTitle = 12,
+            cTitle = 16, cCaseQty = 19, cColZ = 25, cAuthor = -1;
+
+        const headers = rows[0].map(h => String(h || '').trim().toLowerCase().replace(/\s+/g, ' '));
+        const hasHeader = headers.some(h => h.includes('box series') || h.includes('box no') || h.includes('case qty') || h.includes('scan isbn'));
+        const startRow = hasHeader ? 1 : 0;
+
+        if (hasHeader) {
+          headers.forEach((h, idx) => {
+            if (h === 'date') cDate = idx;
+            else if (h.includes('packing person')) cPacker = idx;
+            else if (h === 'box no' && idx < 6) cBoxNo = idx;
+            else if (h === 'box series') cSeries = idx;
+            else if (h.startsWith('scan isbn')) cScanIsbn = idx;
+            else if (h === 'qty') cQty = idx;
+            else if (h.includes('weight of box')) cWeight = idx;
+            else if (h === 'location') cLoc = idx;
+            else if (h.startsWith('actual isbn')) cActualIsbn = idx;
+            else if (h.includes('fnsku - title')) cFnskuTitle = idx;
+            else if (h === 'title') cTitle = idx;
+            else if (h.includes('author')) cAuthor = idx;
+            else if (h === 'case qty') cCaseQty = idx;
+          });
+        }
+
+        const parsed = {};
+        for (let i = startRow; i < rows.length; i++) {
+          const r = rows[i];
+          if (!r || !r.length) continue;
+
+          const series = cleanVal(r[cSeries]) || cleanVal(r[cBoxNo]);
+          const boxNo = cleanVal(r[cBoxNo]) || series;
+          if (!series) continue;
+
+          const labelCode = cleanVal(r[cScanIsbn]) || cleanVal(r[cActualIsbn]);
+          const rawCaseQty = (r[cCaseQty] !== '' && r[cCaseQty] !== undefined) ? r[cCaseQty] : r[cQty];
+          const caseQty = parseInt(String(rawCaseQty ?? '0').replace(/[^0-9]/g, ''), 10) || 0;
+
+          const rawTitle = String(r[cTitle] || r[cFnskuTitle] || '').trim() || '-';
+          const rawAuthor = cAuthor >= 0 ? r[cAuthor] : '';
+          const { title, author } = extractTitleAndAuthor(rawTitle, rawAuthor);
+
+          const zValRaw = String(r[cColZ] ?? '').trim();
+          const isCheck = zValRaw.toLowerCase() === 'check';
+
+          parsed[series] = {
+            series,
+            boxNo,
+            date: formatDate(r[cDate]),
+            packer: String(r[cPacker] || '').trim(),
+            weight: r[cWeight] !== '' && r[cWeight] !== undefined ? String(r[cWeight]).trim() : '-',
+            location: String(r[cLoc] || '').trim() || '-',
+            expectedIsbn: labelCode,
+            title,
+            author,
+            caseQty,
+            colZStatus: isCheck ? 'Check' : (zValRaw || 'Blank'),
+            isCheckBox: isCheck
+          };
+        }
+
+        boxesMap = parsed;
+        fileName = file.name;
+        localStorage.setItem(STORAGE.BOXES, JSON.stringify(boxesMap));
+        localStorage.setItem(STORAGE.FILE, fileName);
+
+        renderHeaderAndChips();
+        renderCheckStatusPage();
+        notifyLocalPeers();
+        document.getElementById('boxMessage').classList.add('hidden');
+      };
+      reader.readAsArrayBuffer(file);
+      e.target.value = '';
+    }
+
+    function renderHeaderAndChips() {
+      const keys = Object.keys(boxesMap);
+      document.getElementById('boxCountText').textContent = `${keys.length} ${keys.length === 1 ? 'Box' : 'Boxes'}`;
+      document.getElementById('fileNameText').textContent = fileName;
+      document.getElementById('boxSeriesList').innerHTML = keys.map(k => `<option value="${k}">`).join('');
+
+      const chipsEl = document.getElementById('boxChips');
+      if (!keys.length) {
+        chipsEl.innerHTML = `<span class="text-xs text-slate-500">Sheet upload karne par boxes yahan dikhenge.</span>`;
+        return;
+      }
+
+      chipsEl.innerHTML = keys.map(k => {
+        const isSaved = Boolean(savedQc[k]);
+        const isSelected = k === activeSeries;
+        const isChk = boxesMap[k]?.isCheckBox;
+        const cls = isSaved
+          ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+          : 'bg-slate-800 text-slate-200 border-slate-700';
+        const ring = isSelected ? 'ring-2 ring-blue-500' : '';
+        return `<button onclick="selectChip('${k}')" class="shrink-0 px-3 py-1 rounded-lg border text-xs font-mono font-bold ${cls} ${ring}">${k}${isChk ? ' [CHK]' : ''}${isSaved ? ' ✓' : ''}</button>`;
+      }).join('');
+    }
+
+    function selectChip(series) {
+      document.getElementById('boxSeriesInput').value = series;
+      showBox(series);
+    }
+
+    function openBox() {
+      const inputVal = cleanVal(document.getElementById('boxSeriesInput').value);
+      const msgEl = document.getElementById('boxMessage');
+
+      if (!inputVal) {
+        msgEl.textContent = 'Box Series likhein (jaise 1U ya 2U).';
+        msgEl.classList.remove('hidden');
+        return;
+      }
+
+      if (!boxesMap[inputVal]) {
+        const available = Object.keys(boxesMap);
+        msgEl.textContent = available.length
+          ? `"${inputVal}" sheet me nahi mila. Loaded boxes: ${available.join(', ')}`
+          : 'Pehle Packing Sheet upload karein.';
+        msgEl.classList.remove('hidden');
+        document.getElementById('boxDetailCard').classList.add('hidden');
+        return;
+      }
+
+      msgEl.classList.add('hidden');
+      showBox(inputVal);
+    }
+
+    function showBox(series) {
+      const box = boxesMap[series];
+      if (!box) return;
+
+      activeSeries = series;
+      localStorage.setItem(STORAGE.ACTIVE, activeSeries);
+
+      if (!drafts[series]) {
+        drafts[series] = savedQc[series] ? [...savedQc[series].scans] : [];
+        localStorage.setItem(STORAGE.DRAFTS, JSON.stringify(drafts));
+      }
+
+      document.getElementById('detSeries').textContent = box.series;
+      document.getElementById('detBoxNo').textContent = box.boxNo;
+      document.getElementById('detCaseQty').textContent = box.caseQty;
+      document.getElementById('detExpectedIsbn').textContent = box.expectedIsbn || '-';
+      document.getElementById('detTitle').textContent = box.title;
+      document.getElementById('detAuthor').textContent = box.author;
+      document.getElementById('detWeight').textContent = box.weight;
+      document.getElementById('detLocation').textContent = box.location;
+      document.getElementById('detPacker').textContent = box.packer || '-';
+
+      const zBadge = document.getElementById('detColZBadge');
+      const zBtn = document.getElementById('toggleCheckBtn');
+      if (box.isCheckBox) {
+        zBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        zBadge.textContent = 'Col Z: Check';
+        zBtn.textContent = 'Unmark Check';
+      } else {
+        zBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400';
+        zBadge.textContent = `Col Z: ${box.colZStatus || 'Blank'}`;
+        zBtn.textContent = 'Mark Col Z: Check';
+      }
+
+      document.getElementById('boxDetailCard').classList.remove('hidden');
+      renderHeaderAndChips();
+      renderScans();
+    }
+
+    function toggleActiveBoxCheckStatus() {
+      if (!activeSeries || !boxesMap[activeSeries]) return;
+      const box = boxesMap[activeSeries];
+      box.isCheckBox = !box.isCheckBox;
+      box.colZStatus = box.isCheckBox ? 'Check' : 'Blank';
+      localStorage.setItem(STORAGE.BOXES, JSON.stringify(boxesMap));
+      showBox(activeSeries);
+      renderCheckStatusPage();
+      notifyLocalPeers();
+    }
+
+    function handleScanSubmit(e) {
+      e.preventDefault();
+      const inp = document.getElementById('scanIsbnInput');
+      if (!inp.value.trim()) return;
+      addScan(inp.value);
+      inp.value = '';
+      inp.focus();
+    }
+
+    function addScan(rawCode) {
+      if (!activeSeries || !boxesMap[activeSeries]) return;
+      const code = cleanVal(rawCode);
+      if (!code) return;
+
+      if (!canAcceptScan(`QC:${activeSeries}:${code}`)) return;
+
+      const box = boxesMap[activeSeries];
+      const matched = box.expectedIsbn ? code === box.expectedIsbn : true;
+      const nextCount = (drafts[activeSeries] ? drafts[activeSeries].length : 0) + 1;
+
+      if (!drafts[activeSeries]) drafts[activeSeries] = [];
+      drafts[activeSeries].unshift({
+        isbn: code,
+        matched,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      });
+      localStorage.setItem(STORAGE.DRAFTS, JSON.stringify(drafts));
+
+      if (!matched) {
+        triggerScanFeedback(false, 'Mismatch');
+      } else if (box.caseQty > 0 && nextCount === box.caseQty) {
+        triggerScanFeedback(true, `${nextCount} of ${box.caseQty} Complete`);
+      } else if (box.caseQty > 0 && nextCount > box.caseQty) {
+        triggerScanFeedback(false, 'Excess quantity');
+      } else {
+        triggerScanFeedback(true, `${nextCount}`);
+      }
+
+      renderScans();
+      notifyLocalPeers();
+    }
+
+    function renderScans() {
+      const box = boxesMap[activeSeries];
+      if (!box) return;
+      const list = drafts[activeSeries] || [];
+      const scannedCount = list.length;
+      const mismatchCount = list.filter(item => !item.matched).length;
+
+      document.getElementById('matchQtyText').textContent = `${scannedCount} / ${box.caseQty}`;
+
+      const banner = document.getElementById('matchStatusBanner');
+      if (mismatchCount > 0) {
+        banner.className = 'text-xs font-bold px-2.5 py-1.5 rounded-lg bg-rose-950 text-rose-300 border border-rose-700';
+        banner.textContent = `ISBN / FNSKU Mismatch (${mismatchCount} wrong scan) • Qty: ${scannedCount}/${box.caseQty}`;
+      } else if (scannedCount === box.caseQty && scannedCount > 0) {
+        banner.className = 'text-xs font-bold px-2.5 py-1.5 rounded-lg bg-emerald-950 text-emerald-300 border border-emerald-700';
+        banner.textContent = `MATCHED — Label ISBN/FNSKU & Case Qty (${scannedCount}/${box.caseQty}) complete`;
+      } else if (scannedCount > box.caseQty) {
+        banner.className = 'text-xs font-bold px-2.5 py-1.5 rounded-lg bg-amber-950 text-amber-300 border border-amber-700';
+        banner.textContent = `EXCESS QTY — Scanned ${scannedCount} > Case Qty ${box.caseQty}`;
+      } else {
+        banner.className = 'text-xs font-bold px-2.5 py-1.5 rounded-lg bg-slate-900 text-slate-300 border border-slate-800';
+        banner.textContent = `Pending Qty — ${scannedCount} of ${box.caseQty} scanned`;
+      }
+
+      const listEl = document.getElementById('scannedList');
+      if (!list.length) {
+        listEl.innerHTML = `<div class="text-xs text-slate-500 text-center py-2">Koi ISBN / FNSKU scan nahi hua.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = list.map((item, idx) => `
+        <div class="flex items-center justify-between px-3 py-2 rounded-lg border text-xs ${item.matched ? 'bg-slate-900 border-slate-800' : 'bg-rose-950/50 border-rose-800'}">
+          <div class="flex items-center gap-2">
+            <span class="font-bold ${item.matched ? 'text-emerald-400' : 'text-rose-400'}">${item.matched ? 'MATCH' : 'MISMATCH'}</span>
+            <span class="font-mono font-bold text-white">${item.isbn}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-slate-400 font-mono">${item.time}</span>
+            <button onclick="removeScan(${idx})" class="text-slate-400 hover:text-rose-400 font-bold px-1">&times;</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function removeScan(index) {
+      if (!activeSeries || !drafts[activeSeries]) return;
+      drafts[activeSeries].splice(index, 1);
+      localStorage.setItem(STORAGE.DRAFTS, JSON.stringify(drafts));
+      renderScans();
+      notifyLocalPeers();
+    }
+
+    function resetBoxScans() {
+      if (!activeSeries) return;
+      drafts[activeSeries] = [];
+      localStorage.setItem(STORAGE.DRAFTS, JSON.stringify(drafts));
+      renderScans();
+      notifyLocalPeers();
+    }
+
+    function saveBoxQc() {
+      if (!activeSeries || !boxesMap[activeSeries]) return;
+      const box = boxesMap[activeSeries];
+      const scans = drafts[activeSeries] || [];
+      const scannedQty = scans.length;
+      const mismatchQty = scans.filter(s => !s.matched).length;
+
+      const isFullyOk = (mismatchQty === 0) && (scannedQty === box.caseQty) && (box.caseQty > 0);
+      let status = 'OK';
+      if (mismatchQty > 0) status = 'ISBN MISMATCH';
+      else if (scannedQty !== box.caseQty) status = `QTY MISMATCH (${scannedQty}/${box.caseQty})`;
+
+      savedQc[activeSeries] = {
+        series: box.series,
+        boxNo: box.boxNo,
+        date: box.date,
+        packer: box.packer,
+        location: box.location,
+        weight: box.weight,
+        title: box.title,
+        author: box.author,
+        expectedIsbn: box.expectedIsbn,
+        caseQty: box.caseQty,
+        scannedQty,
+        status,
+        qcState: isFullyOk ? 'OK' : 'PENDING',
+        scans: [...scans],
+        savedAt: new Date().toLocaleString()
+      };
+
+      localStorage.setItem(STORAGE.SAVED, JSON.stringify(savedQc));
+      triggerScanFeedback(isFullyOk, isFullyOk ? 'Box saved okay' : 'Box saved pending');
+      renderHeaderAndChips();
+      renderSavedList();
+      renderCheckStatusPage();
+      notifyLocalPeers();
+    }
+
+    function renderSavedList() {
+      const items = Object.values(savedQc);
+      document.getElementById('savedCount').textContent = items.length;
+      const el = document.getElementById('savedList');
+
+      if (!items.length) {
+        el.innerHTML = `<div class="text-slate-500 py-3 text-center">Abhi koi box QC save nahi hua hai.</div>`;
+        return;
+      }
+
+      el.innerHTML = items.map(item => {
+        const isOk = item.qcState === 'OK' || item.status === 'OK';
+        return `
+          <div class="p-3 rounded-xl bg-slate-900 border ${isOk ? 'border-emerald-800/60' : 'border-rose-800/60'} flex items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-mono font-extrabold text-white">${item.series}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isOk ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${item.status}</span>
+              </div>
+              <div class="text-slate-400 font-mono text-[11px] mt-0.5">
+                ISBN/FNSKU: ${item.expectedIsbn || '-'} • Qty: ${item.scannedQty}/${item.caseQty} • Wt: ${item.weight}
+              </div>
+            </div>
+            <button onclick="selectChip('${item.series}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold">
+              Open
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function exportQcExcel() {
+      const items = Object.values(savedQc);
+      if (!items.length) return alert('Export karne ke liye pehle kam se kam ek box QC save karein.');
+
+      const rows = items.map(item => ({
+        'Date': item.date,
+        'Box Series': item.series,
+        'BOX NO': item.boxNo,
+        'Col Z Check': boxesMap[item.series]?.isCheckBox ? 'Check' : (boxesMap[item.series]?.colZStatus || 'Blank'),
+        'Packer': item.packer,
+        'Location': item.location,
+        'Weight of Box': item.weight,
+        'Title': item.title,
+        'Author': item.author,
+        'Label ISBN / FNSKU': item.expectedIsbn,
+        'Case Qty': item.caseQty,
+        'Scanned Qty': item.scannedQty,
+        'Scanned ISBNs': item.scans.map(s => s.isbn).join(', '),
+        'QC Status': item.qcState || (item.status === 'OK' ? 'OK' : 'PENDING'),
+        'Detail Status': item.status,
+        'Saved At': item.savedAt
+      }));
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'QC_Report');
+      XLSX.writeFile(wb, `Box_QC_Report_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
+    // =========================================================
+    // PAGE 3: COL Z "CHECK" BOXES (BOX NO + OK / PENDING)
+    // =========================================================
+    function getCheckBoxesData() {
+      return Object.values(boxesMap)
+        .filter(b => b.isCheckBox)
+        .map(b => {
+          const rec = savedQc[b.series];
+          const isOk = rec && rec.qcState === 'OK' && rec.status === 'OK';
+          return {
+            series: b.series,
+            boxNo: b.boxNo,
+            title: b.title,
+            author: b.author,
+            weight: b.weight,
+            location: b.location,
+            expectedIsbn: b.expectedIsbn,
+            caseQty: b.caseQty,
+            scannedQty: rec ? rec.scannedQty : 0,
+            qcStatus: isOk ? 'OK' : 'PENDING',
+            detail: rec ? rec.status : 'Not QC Saved Yet'
+          };
+        });
+    }
+
+    function renderCheckStatusPage() {
+      const list = getCheckBoxesData();
+      const okCnt = list.filter(x => x.qcStatus === 'OK').length;
+      const pendCnt = list.length - okCnt;
+
+      document.getElementById('p3CheckCount').textContent = list.length;
+      document.getElementById('p3OkCount').textContent = okCnt;
+      document.getElementById('p3PendingCount').textContent = pendCnt;
+
+      const el = document.getElementById('checkBoxesList');
+      if (!list.length) {
+        el.innerHTML = `
+          <div class="ui-card p-6 text-center text-slate-400">
+            Koi <strong class="text-amber-300">Check</strong> box nahi mila. Packing sheet me Col Z = <code class="text-amber-300">Check</code> ho ya Box QC tab se <strong class="text-amber-300">Mark Col Z: Check</strong> karein.
+          </div>
+        `;
+        return;
+      }
+
+      el.innerHTML = list.map(item => {
+        const isOk = item.qcStatus === 'OK';
+        return `
+          <div class="ui-card p-3.5 border ${isOk ? 'border-emerald-800/60' : 'border-amber-600/50'} flex items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/35 font-bold text-[11px]">CHECK</span>
+                <span class="font-mono font-extrabold text-sm text-white">Box No: ${item.boxNo}</span>
+                <span class="text-xs text-slate-400 font-mono">(Series: ${item.series})</span>
+              </div>
+              <div class="text-xs text-slate-200 font-semibold">${item.title} <span class="text-sky-300 font-normal">• ${item.author}</span></div>
+              <div class="text-[11px] text-slate-400 font-mono">
+                ISBN/FNSKU: ${item.expectedIsbn || '-'} • Qty: ${item.scannedQty}/${item.caseQty} • Wt: ${item.weight} • ${item.location}
+              </div>
+            </div>
+            <div class="flex flex-col items-end gap-2 shrink-0">
+              <span class="px-3 py-1 rounded-lg font-extrabold text-xs ${isOk ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'}">
+                ${item.qcStatus}
+              </span>
+              <button onclick="switchPage(2); selectChip('${item.series}')" class="text-[11px] font-bold text-blue-400 hover:underline">
+                Open QC →
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function exportCheckStatusExcel() {
+      const list = getCheckBoxesData();
+      if (!list.length) return alert('Export karne ke liye koi Check box nahi hai.');
+      const rows = list.map(x => ({
+        'Col Z': 'Check',
+        'Box No': x.boxNo,
+        'Box Series': x.series,
+        'QC Status': x.qcStatus,
+        'Detail': x.detail,
+        'Title': x.title,
+        'Author': x.author,
+        'Label ISBN / FNSKU': x.expectedIsbn,
+        'Scanned Qty': x.scannedQty,
+        'Case Qty': x.caseQty,
+        'Weight': x.weight,
+        'Location': x.location
+      }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Check_Boxes_Status');
+      XLSX.writeFile(wb, `Check_Boxes_QC_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
+    // =========================================================
+    // SHARED CAMERA SCANNER
+    // =========================================================
+    async function stopCam() {
+      if (activeQr) {
+        try {
+          await activeQr.stop();
+          activeQr.clear();
+        } catch (e) {}
+      }
+      activeQr = null;
+      activeCamMode = null;
+
+      ['stock', 'qc'].forEach(m => {
+        const box = document.getElementById(`${m}CamBox`);
+        const btn = document.getElementById(`${m}CamBtn`);
+        if (box) box.classList.add('hidden');
+        if (btn) btn.textContent = 'Start Camera';
+      });
+    }
+
+    async function toggleCam(mode) {
+      if (activeCamMode === mode) {
+        await stopCam();
+        return;
+      }
+      await stopCam();
+
+      const box = document.getElementById(`${mode}CamBox`);
+      const btn = document.getElementById(`${mode}CamBtn`);
+      box.classList.remove('hidden');
+      btn.textContent = 'Stop Camera';
+
+      const readerId = mode === 'stock' ? 'stock-reader' : 'qc-reader';
+      const scanner = new Html5Qrcode(readerId);
+      activeQr = scanner;
+      activeCamMode = mode;
+
+      try {
+        await scanner.start(
+          { facingMode: 'environment' },
+          { fps: 12, qrbox: { width: 250, height: 100 } },
+          (decoded) => {
+            if (mode === 'stock') checkStockIsbn(decoded);
+            else addScan(decoded);
+          },
+          () => {}
+        );
+      } catch (err) {
+        alert('Camera start nahi ho paya: ' + err);
+        await stopCam();
+      }
+    }
+
+    function clearQcData() {
+      if (!confirm('Packing sheet, Box QC aur Check Status data reset karein? (Page 1 ISBN Stock data safe rahega)')) return;
+      [STORAGE.BOXES, STORAGE.FILE, STORAGE.SAVED, STORAGE.ACTIVE, STORAGE.DRAFTS].forEach(k => localStorage.removeItem(k));
+      boxesMap = {};
+      fileName = 'No file uploaded';
+      savedQc = {};
+      drafts = {};
+      activeSeries = '';
+      document.getElementById('boxSeriesInput').value = '';
+      document.getElementById('boxDetailCard').classList.add('hidden');
+      renderHeaderAndChips();
+      renderSavedList();
+      renderCheckStatusPage();
+      notifyLocalPeers();
+    }
+  </script>
+</body>
+</html>
