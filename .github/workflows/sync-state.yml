@@ -1,0 +1,37 @@
+name: Sync Warehouse State
+
+on:
+  workflow_dispatch:
+    inputs:
+      payload_b64:
+        description: 'Base64 encoded JSON state'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  update-state:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Write sync_state.json
+        env:
+          PAYLOAD_B64: ${{ inputs.payload_b64 }}
+        run: |
+          echo "$PAYLOAD_B64" | base64 -d > sync_state.json
+
+      - name: Commit and push
+        run: |
+          git config user.name "warehouse-sync-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add sync_state.json
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "chore: sync warehouse state"
+            git push
+          fi
