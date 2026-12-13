@@ -1,6 +1,6 @@
 {
   "room": "DEFAULT",
-  "updatedAt": "2026-12-13T07:11:12.472Z",
+  "updatedAt": "2026-12-13T07:20:08.653Z",
   "stockMaster": {
     "9788169460972": 1,
     "9788169024532": 2,
@@ -64,6 +64,64 @@
   },
   "fileName": "packing_sheet.xlsx",
   "savedQc": {},
-  "activeSeries": "",
-  "drafts": {}
+  "activeSeries": "1U",
+  "drafts": {
+    "1U": [
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:50:00"
+      },
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:49:58"
+      },
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:49:55"
+      },
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:49:52"
+      },
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:49:50"
+      },
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:49:47"
+      },
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:49:44"
+      },
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:49:41"
+      },
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:49:37"
+      },
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:44:22"
+      },
+      {
+        "isbn": "9781647432232",
+        "matched": true,
+        "time": "12:43:08"
+      }
+    ]
+  }
 }
