@@ -1,11 +1,40 @@
 {
   "room": "DEFAULT",
-  "updatedAt": "",
+  "updatedAt": "2026-12-13T07:03:31.186Z",
   "stockMaster": {},
   "stockFile": "No stock file",
   "stockScans": [],
-  "boxesMap": {},
-  "fileName": "No file uploaded",
+  "boxesMap": {
+    "1U": {
+      "series": "1U",
+      "boxNo": "1U",
+      "date": "2026-02-17",
+      "packer": "Akash_Dinesh",
+      "weight": "9",
+      "location": "WH-02",
+      "expectedIsbn": "9781647432232",
+      "title": "English File: Upper Intermediate: Student'S Book With Online Practice",
+      "author": "-",
+      "caseQty": 19,
+      "colZStatus": "Check",
+      "isCheckBox": true
+    },
+    "2U": {
+      "series": "2U",
+      "boxNo": "2U",
+      "date": "2026-02-17",
+      "packer": "Akash_Dinesh",
+      "weight": "9",
+      "location": "WH-02",
+      "expectedIsbn": "9789386000644",
+      "title": "English File: Upper Intermediate: Student'S Book With Online Practice",
+      "author": "-",
+      "caseQty": 19,
+      "colZStatus": "Blank",
+      "isCheckBox": false
+    }
+  },
+  "fileName": "packing_sheet.xlsx",
   "savedQc": {},
   "activeSeries": "",
   "drafts": {}
