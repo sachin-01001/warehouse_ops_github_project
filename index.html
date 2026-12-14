@@ -224,11 +224,16 @@
 
       <!-- Scanner & Quick Lookup / Manual Add -->
       <div class="ui-card p-4 space-y-3">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
           <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Scan / Check ISBN Packing</span>
-          <button id="stockCamBtn" onclick="toggleCam('stock')" class="btn-green px-3 py-1.5 rounded-lg text-xs font-bold text-white">
-            Start Camera
-          </button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="stockTorchBtn" onclick="toggleTorch('stock')" disabled class="px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-xs font-bold text-slate-400 disabled:opacity-45 disabled:cursor-not-allowed" title="Flashlight / Torch">
+              🔦 Flash
+            </button>
+            <button id="stockCamBtn" onclick="toggleCam('stock')" class="btn-green px-3 py-1.5 rounded-lg text-xs font-bold text-white">
+              Start Camera
+            </button>
+          </div>
         </div>
 
         <div id="stockCamBox" class="hidden rounded-xl overflow-hidden bg-black border border-slate-800">
@@ -429,11 +434,16 @@
         </div>
 
         <div class="space-y-2.5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
             <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Scan Label ISBN / FNSKU</span>
-            <button id="qcCamBtn" onclick="toggleCam('qc')" class="btn-green px-3 py-1.5 rounded-lg text-xs font-bold text-white">
-              Start Camera
-            </button>
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="qcTorchBtn" onclick="toggleTorch('qc')" disabled class="px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-xs font-bold text-slate-400 disabled:opacity-45 disabled:cursor-not-allowed" title="Flashlight / Torch">
+                🔦 Flash
+              </button>
+              <button id="qcCamBtn" onclick="toggleCam('qc')" class="btn-green px-3 py-1.5 rounded-lg text-xs font-bold text-white">
+                Start Camera
+              </button>
+            </div>
           </div>
 
           <div id="qcCamBox" class="hidden rounded-xl overflow-hidden bg-black border border-slate-800">
@@ -821,6 +831,8 @@
 
     let activeQr = null;
     let activeCamMode = null;
+    let torchOn = false;
+    let torchSupported = false;
     let lastScanCode = '';
     let lastScanTimestamp = 0;
     let cooldownInterval = null;
@@ -2618,7 +2630,127 @@
     // =========================================================
     // SHARED CAMERA SCANNER (BARCODE FORMATS + WIDE VIEWFINDER)
     // =========================================================
+    function updateTorchButtonsUI() {
+      ['stock', 'qc'].forEach(m => {
+        const tBtn = document.getElementById(`${m}TorchBtn`);
+        if (!tBtn) return;
+        const isCurrentActive = (activeCamMode === m) && Boolean(activeQr) && torchSupported;
+        tBtn.disabled = !isCurrentActive;
+        if (!isCurrentActive) {
+          tBtn.className = 'px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-xs font-bold text-slate-400 disabled:opacity-45 disabled:cursor-not-allowed';
+          tBtn.innerHTML = '🔦 Flash';
+          return;
+        }
+        if (torchOn) {
+          tBtn.className = 'px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 border border-amber-300 text-xs font-extrabold shadow-md';
+          tBtn.innerHTML = '🔦 Flash ON';
+        } else {
+          tBtn.className = 'px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-xs font-bold text-amber-300';
+          tBtn.innerHTML = '🔦 Flash OFF';
+        }
+      });
+    }
+
+    async function detectAndApplyTorchCapability(mode) {
+      torchSupported = false;
+      torchOn = false;
+      if (!activeQr) {
+        updateTorchButtonsUI();
+        return;
+      }
+      try {
+        if (typeof activeQr.getRunningTrackCameraCapabilities === 'function') {
+          const caps = activeQr.getRunningTrackCameraCapabilities();
+          const torchCap = caps && caps.torchFeature && caps.torchFeature();
+          if (torchCap && torchCap.isSupported && torchCap.isSupported()) {
+            torchSupported = true;
+          }
+        }
+      } catch (e) {}
+
+      if (!torchSupported) {
+        try {
+          const videoEl = document.querySelector(`#${mode}-reader video`);
+          const stream = videoEl && videoEl.srcObject;
+          const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+          if (track && typeof track.getCapabilities === 'function') {
+            const trackCaps = track.getCapabilities();
+            if (trackCaps && 'torch' in trackCaps) {
+              torchSupported = true;
+            }
+          }
+        } catch (e) {}
+      }
+
+      updateTorchButtonsUI();
+    }
+
+    async function toggleTorch(mode) {
+      if (activeCamMode !== mode || !activeQr) {
+        showScanNotice(mode, 'Pehle Camera Start karein, phir Flash ON/OFF karein');
+        return;
+      }
+      const nextState = !torchOn;
+      let applied = false;
+
+      try {
+        if (typeof activeQr.getRunningTrackCameraCapabilities === 'function') {
+          const caps = activeQr.getRunningTrackCameraCapabilities();
+          const torchCap = caps && caps.torchFeature && caps.torchFeature();
+          if (torchCap && torchCap.isSupported && torchCap.isSupported()) {
+            await torchCap.apply(nextState);
+            applied = true;
+          }
+        }
+      } catch (e) {}
+
+      if (!applied) {
+        try {
+          if (typeof activeQr.applyVideoConstraints === 'function') {
+            await activeQr.applyVideoConstraints({
+              advanced: [{ torch: nextState }]
+            });
+            applied = true;
+          }
+        } catch (e) {}
+      }
+
+      if (!applied) {
+        try {
+          const videoEl = document.querySelector(`#${mode}-reader video`);
+          const stream = videoEl && videoEl.srcObject;
+          const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+          if (track && typeof track.applyConstraints === 'function') {
+            await track.applyConstraints({
+              advanced: [{ torch: nextState }]
+            });
+            applied = true;
+          }
+        } catch (e) {}
+      }
+
+      if (applied) {
+        torchOn = nextState;
+        torchSupported = true;
+        updateTorchButtonsUI();
+        vibrateAlert([45]);
+      } else {
+        showScanNotice(mode, 'Is device/browser me camera torch support nahi hai ya permission block hai');
+      }
+    }
+
     async function stopCam() {
+      if (activeQr && torchOn) {
+        try {
+          if (typeof activeQr.getRunningTrackCameraCapabilities === 'function') {
+            const caps = activeQr.getRunningTrackCameraCapabilities();
+            const torchCap = caps && caps.torchFeature && caps.torchFeature();
+            if (torchCap && torchCap.isSupported && torchCap.isSupported()) {
+              await torchCap.apply(false);
+            }
+          }
+        } catch (e) {}
+      }
       if (activeQr) {
         try {
           await activeQr.stop();
@@ -2627,6 +2759,8 @@
       }
       activeQr = null;
       activeCamMode = null;
+      torchOn = false;
+      torchSupported = false;
       pendingFrameReads.stock_cam = { code: '', count: 0, at: 0 };
       pendingFrameReads.qc_cam = { code: '', count: 0, at: 0 };
 
@@ -2636,6 +2770,7 @@
         if (box) box.classList.add('hidden');
         if (btn) btn.textContent = 'Start Camera';
       });
+      updateTorchButtonsUI();
     }
 
     async function toggleCam(mode) {
@@ -2679,6 +2814,7 @@
           },
           () => {}
         );
+        setTimeout(() => detectAndApplyTorchCapability(mode), 350);
       } catch (err) {
         alert('Camera start nahi ho paya: ' + err);
         await stopCam();
