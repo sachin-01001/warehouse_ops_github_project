@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Warehouse Ops • ISBN Packing, Box QC & Check Tracker</title>
+  <title>Warehouse Ops Pro • Secure ISBN Packing, Box QC & Auto-Sync</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -36,7 +36,7 @@
     .font-mono { font-family: 'JetBrains Mono', monospace; }
 
     .glass-nav {
-      background: rgba(7, 11, 20, 0.92);
+      background: rgba(7, 11, 20, 0.94);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--card-border);
@@ -90,318 +90,573 @@
 </head>
 <body>
 
-  <!-- Header & 3-Page Navigation -->
-  <header class="glass-nav sticky top-0 z-30">
-    <div class="max-w-2xl mx-auto px-4 py-3 space-y-2.5">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
+  <!-- ========================================================= -->
+  <!-- SECURITY GATE: LOGIN SCREEN (BLOCKS ALL DATA UNTIL AUTH)  -->
+  <!-- ========================================================= -->
+  <div id="authGate" class="fixed inset-0 z-50 bg-slate-950/98 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-sm ui-card p-6 space-y-5 border-slate-700/80 shadow-2xl">
+      <div class="text-center space-y-1.5">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-blue-600/20 border border-blue-500/30 text-blue-400 text-xl font-extrabold">
+          🔒
+        </div>
+        <h2 class="text-lg font-extrabold text-white tracking-tight">Warehouse Ops Pro</h2>
+        <p class="text-xs text-slate-400">Encrypted Login • Role-Based Access &amp; Auto Cloud Sync</p>
+      </div>
+
+      <form onsubmit="handleLogin(event)" class="space-y-3.5">
         <div>
-          <h1 class="text-base font-extrabold text-white tracking-tight">Warehouse Ops</h1>
-          <p class="text-[11px] text-slate-400">
-            Sync: <span id="syncStatusText" class="text-amber-300 font-semibold">Local Only</span> •
-            Delay: <span id="delayBadgeText" class="text-sky-300 font-mono font-bold">2.5s</span>
-          </p>
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">User ID</label>
+          <input
+            id="loginUser"
+            type="text"
+            required
+            autocomplete="username"
+            placeholder="admin or packer1"
+            class="w-full inp-box px-3.5 py-2.5 text-sm font-mono lowercase"
+          />
         </div>
-        <div class="flex items-center gap-1.5">
-          <button onclick="toggleSyncModal()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-indigo-300">
-            ☁️ Sync
-          </button>
-          <button id="exportBtn" onclick="exportCurrentViewExcel()" class="btn-green px-3.5 py-2 rounded-lg text-xs font-extrabold text-white">
-            Export Stock Excel
-          </button>
+        <div>
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Password</label>
+          <input
+            id="loginPass"
+            type="password"
+            required
+            autocomplete="current-password"
+            placeholder="••••••••"
+            class="w-full inp-box px-3.5 py-2.5 text-sm font-mono"
+          />
         </div>
-      </div>
 
-      <!-- 3 Pages Switcher -->
-      <div class="grid grid-cols-3 gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-slate-800">
-        <button onclick="switchPage(1)" id="tab1" class="py-2 px-2 rounded-lg text-xs font-bold btn-blue text-white">
-          1. ISBN Packing
-        </button>
-        <button onclick="switchPage(2)" id="tab2" class="py-2 px-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white">
-          2. Box QC
-        </button>
-        <button onclick="switchPage(3)" id="tab3" class="py-2 px-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white">
-          3. Check Status
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <!-- ========================================================= -->
-  <!-- PAGE 1: ISBN ADD / PACKING SCAN                           -->
-  <!-- ========================================================= -->
-  <main id="page-1" class="max-w-2xl mx-auto px-4 pt-4 space-y-4">
-
-    <div class="ui-card p-4 flex items-center justify-between gap-2 flex-wrap">
-      <div>
-        <div class="text-sm font-bold text-white">
-          ISBN Count: <span id="stockMasterCount" class="text-blue-400 font-extrabold">0 ISBNs</span>
+        <div id="loginError" class="hidden text-xs font-semibold text-rose-400 bg-rose-950/60 border border-rose-800 rounded-lg px-3 py-2">
+          Invalid User ID, Password, ya account disabled hai.
         </div>
-        <div id="stockFileLabel" class="text-xs text-slate-400 font-mono truncate max-w-[220px]">No stock file</div>
-      </div>
-      <div class="flex items-center gap-2">
-        <label class="cursor-pointer btn-blue px-3 py-2 rounded-lg text-xs font-bold text-white">
-          Upload Stock
-          <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleStockUpload(event)" />
-        </label>
-        <button onclick="clearStockMaster()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">
-          Reset
-        </button>
-      </div>
-    </div>
 
-    <div class="ui-card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Scan / Add ISBN Packing</span>
-        <button id="stockCamBtn" onclick="toggleCam('stock')" class="btn-green px-3 py-1.5 rounded-lg text-xs font-bold text-white">
-          Start Camera
-        </button>
-      </div>
-
-      <div id="stockCamBox" class="hidden rounded-xl overflow-hidden bg-black border border-slate-800">
-        <div id="stock-reader" class="w-full"></div>
-      </div>
-
-      <form onsubmit="handleStockManual(event)" class="flex gap-2">
-        <input
-          type="text"
-          id="stockManualInput"
-          inputmode="numeric"
-          placeholder="Scan or type ISBN..."
-          class="flex-1 inp-box px-3.5 py-2.5 text-sm font-mono placeholder-slate-500"
-        />
-        <button type="submit" class="btn-blue px-4 py-2.5 rounded-lg text-xs font-extrabold text-white">
-          Check
+        <button type="submit" id="loginSubmitBtn" class="w-full btn-blue py-3 rounded-xl text-xs font-extrabold text-white uppercase tracking-wider shadow-lg">
+          Login &amp; Auto-Sync Data
         </button>
       </form>
 
-      <div id="stockResultBox" class="hidden rounded-xl p-3 border">
-        <div class="flex items-center justify-between">
+      <div class="border-t border-slate-800 pt-3 flex items-center justify-between text-[11px] text-slate-400">
+        <span>Cloud Repo: <strong id="loginRepoBadge" class="text-slate-200 font-mono">Auto-Detect</strong></span>
+        <button type="button" onclick="toggleSyncModal()" class="text-indigo-400 hover:underline font-semibold">
+          ⚙️ Cloud Setup
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- PROTECTED APP SHELL (HIDDEN UNTIL LOGGED IN)              -->
+  <!-- ========================================================= -->
+  <div id="appShell" class="hidden">
+
+    <!-- Header & Navigation -->
+    <header class="glass-nav sticky top-0 z-30">
+      <div class="max-w-2xl mx-auto px-4 py-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <div id="stockResultTag" class="text-[11px] font-extrabold uppercase"></div>
-            <div id="stockResultIsbn" class="font-mono font-bold text-base text-white"></div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base font-extrabold text-white tracking-tight">Warehouse Ops</h1>
+              <span id="roleBadge" class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                ADMIN
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-0.5">
+              User: <strong id="loggedUserName" class="text-slate-200">-</strong> •
+              Sync: <span id="syncStatusText" class="text-amber-300 font-semibold">Local Only</span>
+            </p>
           </div>
-          <div class="text-right">
-            <div class="text-[10px] uppercase text-slate-400">Stock</div>
-            <div id="stockResultQty" class="text-2xl font-extrabold font-mono"></div>
+
+          <div class="flex items-center gap-1.5">
+            <button id="headerSyncBtn" onclick="toggleSyncModal()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-indigo-300" title="Auto-Sync & Scanner Settings">
+              ☁️ <span id="autoSyncDot" class="inline-block w-2 h-2 rounded-full bg-amber-400 ml-0.5"></span>
+            </button>
+            <button id="exportBtn" onclick="exportCurrentViewExcel()" class="btn-green px-3 py-2 rounded-lg text-xs font-extrabold text-white">
+              Export Stock Excel
+            </button>
+            <button onclick="logoutUser()" class="px-2.5 py-2 rounded-lg bg-rose-950/70 hover:bg-rose-900/70 border border-rose-800/70 text-xs font-bold text-rose-300" title="Logout">
+              Exit
+            </button>
           </div>
         </div>
-      </div>
-    </div>
 
-    <div class="ui-card p-4 space-y-3">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div class="text-xs font-bold text-slate-300">
-          Scanned: <span id="stAllCnt" class="text-white">0</span> •
-          OK: <span id="stOkCnt" class="text-emerald-400">0</span> •
-          Reject: <span id="stRejCnt" class="text-rose-400">0</span>
-        </div>
-        <div class="flex gap-1.5">
-          <button onclick="copyStockOk()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300">
-            Copy OK
+        <!-- Dynamic Tabs (3 for Packer, 4 for Admin) -->
+        <div id="navTabsGrid" class="grid grid-cols-4 gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-slate-800">
+          <button onclick="switchPage(1)" id="tab1" class="py-2 px-1.5 rounded-lg text-xs font-bold btn-blue text-white truncate">
+            1. Packing
           </button>
-          <button onclick="clearStockScans()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-400">
-            Clear
+          <button onclick="switchPage(2)" id="tab2" class="py-2 px-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white truncate">
+            2. Box QC
+          </button>
+          <button onclick="switchPage(3)" id="tab3" class="py-2 px-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white truncate">
+            3. Check (Z)
+          </button>
+          <button onclick="switchPage(4)" id="tab4" class="py-2 px-1.5 rounded-lg text-xs font-bold text-amber-300 hover:text-white truncate">
+            4. Admin
           </button>
         </div>
       </div>
+    </header>
 
-      <div id="stockScanList" class="space-y-1.5 max-h-72 overflow-y-auto text-xs">
-        <div class="text-slate-500 py-4 text-center">Abhi koi ISBN scan nahi hua hai.</div>
-      </div>
-    </div>
-  </main>
+    <!-- ========================================================= -->
+    <!-- PAGE 1: ISBN PACKING + MANUAL STOCK & LOCATION EDIT       -->
+    <!-- ========================================================= -->
+    <main id="page-1" class="max-w-2xl mx-auto px-4 pt-4 space-y-4">
 
-  <!-- ========================================================= -->
-  <!-- PAGE 2: BOX QC SCANNER                                      -->
-  <!-- ========================================================= -->
-  <main id="page-2" class="hidden max-w-2xl mx-auto px-4 pt-4 space-y-4">
-
-    <div class="ui-card p-4 space-y-3">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
+      <!-- Stock Master Card -->
+      <div class="ui-card p-4 flex items-center justify-between gap-2 flex-wrap">
         <div>
           <div class="text-sm font-bold text-white">
-            Packing Sheet: <span id="boxCountText" class="text-blue-400 font-extrabold">0 Boxes</span>
+            Stock Master: <span id="stockMasterCount" class="text-blue-400 font-extrabold">0 ISBNs</span>
           </div>
-          <div id="fileNameText" class="text-xs text-slate-400 font-mono truncate max-w-[230px]">No file uploaded</div>
+          <div id="stockFileLabel" class="text-xs text-slate-400 font-mono truncate max-w-[220px]">No stock file</div>
         </div>
-        <div class="flex items-center gap-2">
-          <label class="cursor-pointer btn-blue px-3.5 py-2 rounded-lg text-xs font-bold text-white">
-            Upload Sheet
-            <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleSheetUpload(event)" />
+        <div id="adminStockControls" class="flex items-center gap-2">
+          <label class="cursor-pointer btn-blue px-3 py-2 rounded-lg text-xs font-bold text-white">
+            Upload Stock
+            <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleStockUpload(event)" />
           </label>
-          <button onclick="clearQcData()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">
+          <button onclick="clearStockMaster()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">
             Reset
           </button>
         </div>
       </div>
-      <div id="boxChips" class="flex gap-1.5 overflow-x-auto pb-1"></div>
-    </div>
 
-    <div class="ui-card p-4 space-y-3">
-      <label class="block text-xs font-bold uppercase tracking-wider text-slate-400">
-        Box Series
-      </label>
-      <div class="flex gap-2">
-        <input
-          type="text"
-          id="boxSeriesInput"
-          list="boxSeriesList"
-          placeholder="Box Series likhein (e.g. 1U, 2U)..."
-          onkeydown="if(event.key==='Enter'){ event.preventDefault(); openBox(); }"
-          class="flex-1 inp-box px-3.5 py-2.5 text-sm font-mono font-bold uppercase placeholder-slate-500"
-        />
-        <datalist id="boxSeriesList"></datalist>
-        <button onclick="openBox()" class="btn-blue px-4 py-2.5 rounded-lg text-xs font-extrabold text-white shrink-0">
-          Open Box
-        </button>
-      </div>
-      <div id="boxMessage" class="hidden text-xs font-semibold text-rose-400"></div>
-    </div>
-
-    <div id="boxDetailCard" class="hidden ui-card p-4 space-y-4 border-blue-500/40">
-
-      <div class="border-b border-slate-800 pb-3 space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-xs font-bold text-blue-400 uppercase">Box Series:</span>
-            <span id="detSeries" class="font-mono font-extrabold text-base text-white"></span>
-            <span class="text-xs text-slate-400">(BOX NO: <span id="detBoxNo" class="font-mono text-slate-200"></span>)</span>
-            <span id="detColZBadge" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">Col Z: -</span>
-          </div>
-          <div class="text-right bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg shrink-0">
-            <div class="text-[10px] uppercase text-slate-400">Case Qty</div>
-            <div id="detCaseQty" class="text-lg font-extrabold text-blue-400 font-mono">0</div>
-          </div>
-        </div>
-
-        <div class="text-xs space-y-1 text-slate-300">
-          <div><span class="text-slate-400">Label ISBN / FNSKU (Col E):</span> <strong id="detExpectedIsbn" class="font-mono text-amber-300"></strong></div>
-          <div><span class="text-slate-400">Title:</span> <strong id="detTitle" class="text-white"></strong></div>
-          <div><span class="text-slate-400">Author:</span> <strong id="detAuthor" class="text-sky-300"></strong></div>
-          <div class="flex flex-wrap gap-x-4 gap-y-1 pt-0.5 text-slate-400">
-            <span>Weight: <strong id="detWeight" class="text-slate-200 font-mono"></strong></span>
-            <span>Location: <strong id="detLocation" class="text-slate-200 font-mono"></strong></span>
-            <span>Packer: <strong id="detPacker" class="text-slate-200"></strong></span>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-between gap-2 flex-wrap pt-1">
-          <p class="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
-            Title, Author &amp; Weight manually match karein. Col E (ISBN/FNSKU) &amp; Case Qty auto-match honge.
-          </p>
-          <button onclick="toggleActiveBoxCheckStatus()" id="toggleCheckBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-amber-300">
-            Mark Col Z: Check
-          </button>
-        </div>
-      </div>
-
-      <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-slate-400 font-semibold">Case Qty &amp; Label ISBN Match:</span>
-          <span id="matchQtyText" class="font-mono font-extrabold text-sm text-white">0 / 0</span>
-        </div>
-        <div id="matchStatusBanner" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-slate-900 text-slate-300">
-          ISBN / FNSKU scan karein...
-        </div>
-        <div id="scanCooldownBanner" class="hidden text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/35">
-          ⏳ Book hatayein — <span id="cooldownSecLeft">2.5</span>s baad agla scan hoga
-        </div>
-      </div>
-
-      <div class="space-y-2.5">
+      <!-- Scanner & Quick Lookup / Manual Add -->
+      <div class="ui-card p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Scan Label ISBN / FNSKU</span>
-          <button id="qcCamBtn" onclick="toggleCam('qc')" class="btn-green px-3 py-1.5 rounded-lg text-xs font-bold text-white">
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Scan / Check ISBN Packing</span>
+          <button id="stockCamBtn" onclick="toggleCam('stock')" class="btn-green px-3 py-1.5 rounded-lg text-xs font-bold text-white">
             Start Camera
           </button>
         </div>
 
-        <div id="qcCamBox" class="hidden rounded-xl overflow-hidden bg-black border border-slate-800">
-          <div id="qc-reader" class="w-full"></div>
+        <div id="stockCamBox" class="hidden rounded-xl overflow-hidden bg-black border border-slate-800">
+          <div id="stock-reader" class="w-full"></div>
         </div>
 
-        <form onsubmit="handleScanSubmit(event)" class="flex gap-2">
+        <form onsubmit="handleStockManual(event)" class="flex gap-2">
           <input
             type="text"
-            id="scanIsbnInput"
+            id="stockManualInput"
             inputmode="numeric"
-            placeholder="Scan or type ISBN / FNSKU..."
+            placeholder="Scan or type ISBN..."
             class="flex-1 inp-box px-3.5 py-2.5 text-sm font-mono placeholder-slate-500"
           />
-          <button type="submit" class="btn-green px-4 py-2.5 rounded-lg text-xs font-extrabold text-white">
-            Scan
+          <button type="submit" class="btn-blue px-4 py-2.5 rounded-lg text-xs font-extrabold text-white">
+            Check
           </button>
         </form>
 
-        <div id="scannedList" class="space-y-1.5 max-h-48 overflow-y-auto pt-1"></div>
+        <!-- Latest Scan Result Card with Instant Manual Edit Button -->
+        <div id="stockResultBox" class="hidden rounded-xl p-3.5 border space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div id="stockResultTag" class="text-[11px] font-extrabold uppercase"></div>
+              <div id="stockResultIsbn" class="font-mono font-bold text-base text-white"></div>
+              <div id="stockResultMeta" class="text-[11px] text-slate-300 font-mono mt-0.5"></div>
+            </div>
+            <div class="text-right">
+              <div class="text-[10px] uppercase text-slate-400">Effective Stock</div>
+              <div id="stockResultQty" class="text-2xl font-extrabold font-mono"></div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-white/10">
+            <span class="text-[11px] text-slate-300">Warehouse me stock mila? Qty ya Location edit karein:</span>
+            <button id="resultEditBtn" onclick="" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-xs font-extrabold text-amber-300">
+              ✏️ Edit Qty / Location
+            </button>
+          </div>
+        </div>
+      </div>
 
-        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
-          <button onclick="resetBoxScans()" class="py-2.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">
-            Clear Scans
-          </button>
-          <button onclick="saveBoxQc()" class="btn-blue py-2.5 px-3 rounded-lg text-xs font-extrabold text-white">
-            Save Box QC
+      <!-- Direct Master Search & Manual Edit Box (For any ISBN in sheet or new found ISBN) -->
+      <div class="ui-card p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-amber-300">Direct ISBN Stock / Location Editor</span>
+          <span class="text-[11px] text-slate-400">0 stock ko warehouse count se update karein</span>
+        </div>
+        <div class="flex gap-2">
+          <input
+            type="text"
+            id="directEditSearchInput"
+            placeholder="ISBN likhein jiska Qty/Location edit karna hai..."
+            onkeydown="if(event.key==='Enter'){ event.preventDefault(); openDirectIsbnEditor(); }"
+            class="flex-1 inp-box px-3 py-2 text-xs font-mono placeholder-slate-500"
+          />
+          <button onclick="openDirectIsbnEditor()" class="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-extrabold text-white shrink-0">
+            ✏️ Edit ISBN
           </button>
         </div>
       </div>
-    </div>
 
-    <div class="ui-card p-4 space-y-2.5">
-      <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Saved QC Boxes (<span id="savedCount">0</span>)</h2>
-      <div id="savedList" class="space-y-2 text-xs">
-        <div class="text-slate-500 py-3 text-center">Abhi koi box QC save nahi hua hai.</div>
+      <!-- Scanned History List -->
+      <div class="ui-card p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="text-xs font-bold text-slate-300">
+            Scanned: <span id="stAllCnt" class="text-white">0</span> •
+            OK: <span id="stOkCnt" class="text-emerald-400">0</span> •
+            Reject: <span id="stRejCnt" class="text-rose-400">0</span>
+          </div>
+          <div class="flex gap-1.5">
+            <button onclick="copyStockOk()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300">
+              Copy OK
+            </button>
+            <button id="clearStockScansBtn" onclick="clearStockScans()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-400">
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <div id="stockScanList" class="space-y-2 max-h-80 overflow-y-auto text-xs">
+          <div class="text-slate-500 py-4 text-center">Abhi koi ISBN scan nahi hua hai.</div>
+        </div>
       </div>
-    </div>
-  </main>
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- PAGE 2: BOX QC SCANNER                                    -->
+    <!-- ========================================================= -->
+    <main id="page-2" class="hidden max-w-2xl mx-auto px-4 pt-4 space-y-4">
+
+      <div class="ui-card p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <div class="text-sm font-bold text-white">
+              Packing Sheet: <span id="boxCountText" class="text-blue-400 font-extrabold">0 Boxes</span>
+            </div>
+            <div id="fileNameText" class="text-xs text-slate-400 font-mono truncate max-w-[230px]">No file uploaded</div>
+          </div>
+          <div id="adminSheetControls" class="flex items-center gap-2">
+            <label class="cursor-pointer btn-blue px-3.5 py-2 rounded-lg text-xs font-bold text-white">
+              Upload Sheet
+              <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleSheetUpload(event)" />
+            </label>
+            <button onclick="clearQcData()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">
+              Reset
+            </button>
+          </div>
+        </div>
+        <div id="boxChips" class="flex gap-1.5 overflow-x-auto pb-1"></div>
+      </div>
+
+      <div class="ui-card p-4 space-y-3">
+        <label class="block text-xs font-bold uppercase tracking-wider text-slate-400">
+          Box Series
+        </label>
+        <div class="flex gap-2">
+          <input
+            type="text"
+            id="boxSeriesInput"
+            list="boxSeriesList"
+            placeholder="Box Series likhein (e.g. 1U, 2U)..."
+            onkeydown="if(event.key==='Enter'){ event.preventDefault(); openBox(); }"
+            class="flex-1 inp-box px-3.5 py-2.5 text-sm font-mono font-bold uppercase placeholder-slate-500"
+          />
+          <datalist id="boxSeriesList"></datalist>
+          <button onclick="openBox()" class="btn-blue px-4 py-2.5 rounded-lg text-xs font-extrabold text-white shrink-0">
+            Open Box
+          </button>
+        </div>
+        <div id="boxMessage" class="hidden text-xs font-semibold text-rose-400"></div>
+      </div>
+
+      <div id="boxDetailCard" class="hidden ui-card p-4 space-y-4 border-blue-500/40">
+
+        <div class="border-b border-slate-800 pb-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs font-bold text-blue-400 uppercase">Box Series:</span>
+              <span id="detSeries" class="font-mono font-extrabold text-base text-white"></span>
+              <span class="text-xs text-slate-400">(BOX NO: <span id="detBoxNo" class="font-mono text-slate-200"></span>)</span>
+              <span id="detColZBadge" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">Col Z: -</span>
+            </div>
+            <div class="text-right bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg shrink-0">
+              <div class="text-[10px] uppercase text-slate-400">Case Qty</div>
+              <div id="detCaseQty" class="text-lg font-extrabold text-blue-400 font-mono">0</div>
+            </div>
+          </div>
+
+          <div class="text-xs space-y-1 text-slate-300">
+            <div><span class="text-slate-400">Label ISBN / FNSKU (Col E):</span> <strong id="detExpectedIsbn" class="font-mono text-amber-300"></strong></div>
+            <div><span class="text-slate-400">Title:</span> <strong id="detTitle" class="text-white"></strong></div>
+            <div><span class="text-slate-400">Author:</span> <strong id="detAuthor" class="text-sky-300"></strong></div>
+            <div class="flex flex-wrap gap-x-4 gap-y-1 pt-0.5 text-slate-400">
+              <span>Weight: <strong id="detWeight" class="text-slate-200 font-mono"></strong></span>
+              <span>Location: <strong id="detLocation" class="text-slate-200 font-mono"></strong></span>
+              <span>Packer: <strong id="detPacker" class="text-slate-200"></strong></span>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 flex-wrap pt-1">
+            <p class="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+              Title, Author &amp; Weight manually match karein. Col E (ISBN/FNSKU) &amp; Case Qty auto-match honge.
+            </p>
+            <button onclick="toggleActiveBoxCheckStatus()" id="toggleCheckBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-amber-300">
+              Mark Col Z: Check
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-400 font-semibold">Case Qty &amp; Label ISBN Match:</span>
+            <span id="matchQtyText" class="font-mono font-extrabold text-sm text-white">0 / 0</span>
+          </div>
+          <div id="matchStatusBanner" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-slate-900 text-slate-300">
+            ISBN / FNSKU scan karein...
+          </div>
+          <div id="scanCooldownBanner" class="hidden text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/35">
+            ⏳ Book hatayein — <span id="cooldownSecLeft">2.5</span>s baad agla scan hoga
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Scan Label ISBN / FNSKU</span>
+            <button id="qcCamBtn" onclick="toggleCam('qc')" class="btn-green px-3 py-1.5 rounded-lg text-xs font-bold text-white">
+              Start Camera
+            </button>
+          </div>
+
+          <div id="qcCamBox" class="hidden rounded-xl overflow-hidden bg-black border border-slate-800">
+            <div id="qc-reader" class="w-full"></div>
+          </div>
+
+          <form onsubmit="handleScanSubmit(event)" class="flex gap-2">
+            <input
+              type="text"
+              id="scanIsbnInput"
+              inputmode="numeric"
+              placeholder="Scan or type ISBN / FNSKU..."
+              class="flex-1 inp-box px-3.5 py-2.5 text-sm font-mono placeholder-slate-500"
+            />
+            <button type="submit" class="btn-green px-4 py-2.5 rounded-lg text-xs font-extrabold text-white">
+              Scan
+            </button>
+          </form>
+
+          <div id="scannedList" class="space-y-1.5 max-h-48 overflow-y-auto pt-1"></div>
+
+          <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
+            <button onclick="resetBoxScans()" class="py-2.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">
+              Clear Scans
+            </button>
+            <button onclick="saveBoxQc()" class="btn-blue py-2.5 px-3 rounded-lg text-xs font-extrabold text-white">
+              Save Box QC
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ui-card p-4 space-y-2.5">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Saved QC Boxes (<span id="savedCount">0</span>)</h2>
+        <div id="savedList" class="space-y-2 text-xs">
+          <div class="text-slate-500 py-3 text-center">Abhi koi box QC save nahi hua hai.</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- PAGE 3: COL Z "CHECK" BOXES                               -->
+    <!-- ========================================================= -->
+    <main id="page-3" class="hidden max-w-2xl mx-auto px-4 pt-4 space-y-4">
+
+      <div class="ui-card p-4 space-y-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h2 class="text-sm font-extrabold text-white">Important "Check" Boxes (Column Z)</h2>
+            <p class="text-xs text-slate-400">Jin boxes me Column Z <strong class="text-amber-300">Check</strong> hai, unka Box No aur QC status (OK / PENDING)</p>
+          </div>
+          <div class="flex gap-2 text-xs font-bold">
+            <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              Check Boxes: <span id="p3CheckCount">0</span>
+            </span>
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              OK: <span id="p3OkCount">0</span>
+            </span>
+            <span class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30">
+              Pending: <span id="p3PendingCount">0</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div id="checkBoxesList" class="space-y-2.5 text-xs">
+        <div class="ui-card p-6 text-center text-slate-400">
+          Sheet upload karein ya kisi box ko <strong class="text-amber-300">Check</strong> mark karein.
+        </div>
+      </div>
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- PAGE 4: ADMIN CONTROL PANEL (USERS + AUTO-SYNC + LOGS)    -->
+    <!-- ========================================================= -->
+    <main id="page-4" class="hidden max-w-2xl mx-auto px-4 pt-4 space-y-4">
+
+      <!-- Create / Manage Packer IDs -->
+      <div class="ui-card p-4 space-y-3.5 border-amber-500/30">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-extrabold text-white">👥 Packer &amp; Staff ID Management</h2>
+            <p class="text-xs text-slate-400">Yahan se banaye gaye IDs auto-sync hokar sabhi PC &amp; Phone par turant kaam karenge.</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[11px] font-bold">
+            Admin Only
+          </span>
+        </div>
+
+        <form onsubmit="handleCreateUser(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-slate-950/80 p-3 rounded-xl border border-slate-800">
+          <div>
+            <label class="text-[10px] font-bold uppercase text-slate-400">Full Name *</label>
+            <input id="newStaffName" type="text" required placeholder="e.g. Rahul Kumar" class="w-full mt-1 inp-box px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase text-slate-400">Login User ID *</label>
+            <input id="newStaffId" type="text" required placeholder="e.g. packer2" class="w-full mt-1 inp-box px-3 py-2 text-xs font-mono lowercase" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase text-slate-400">Password *</label>
+            <input id="newStaffPass" type="text" required placeholder="Set password" class="w-full mt-1 inp-box px-3 py-2 text-xs font-mono" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase text-slate-400">Role</label>
+            <select id="newStaffRole" class="w-full mt-1 inp-box px-3 py-2 text-xs font-bold">
+              <option value="PACKER" selected>PACKER (Scan, Edit Qty/Loc, QC)</option>
+              <option value="ADMIN">ADMIN (Full Control + Users)</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2 flex justify-end pt-1">
+            <button type="submit" class="btn-blue px-4 py-2 rounded-lg text-xs font-extrabold text-white">
+              + Create &amp; Auto-Sync User ID
+            </button>
+          </div>
+        </form>
+
+        <div id="usersListContainer" class="space-y-2 text-xs"></div>
+      </div>
+
+      <!-- Auto-Sync Engine Status -->
+      <div class="ui-card p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">⚡ Real-Time Auto-Sync Engine (PC ↔ Mobile)</h3>
+          <button onclick="toggleSyncModal()" class="text-xs font-bold text-indigo-300 hover:underline">Configure GitHub Token →</button>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Har login, scan, manual stock edit, ya naya Packer ID banne par data <strong class="text-emerald-300">automatically GitHub cloud par push</strong> hota hai, aur har <strong class="text-sky-300">12 seconds</strong> me background me latest data auto-pull hota hai.
+        </p>
+        <div class="flex items-center justify-between bg-slate-950 p-2.5 rounded-lg border border-slate-800 text-xs">
+          <span class="text-slate-400">Last Cloud Sync: <strong id="lastSyncTimeText" class="text-white font-mono">Not synced yet</strong></span>
+          <button onclick="forceFullSyncNow()" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold">
+            Sync Now
+          </button>
+        </div>
+      </div>
+
+      <!-- Manual Stock & Location Audit Trail -->
+      <div class="ui-card p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-sky-400">📋 Manual Stock &amp; Location Edit Logs</h3>
+          <button onclick="clearAuditLogs()" class="text-[11px] text-slate-400 hover:text-rose-400">Clear Logs</button>
+        </div>
+        <div id="auditLogsContainer" class="space-y-1.5 max-h-64 overflow-y-auto text-xs">
+          <div class="text-slate-500 py-3 text-center">Abhi koi manual edit log nahi hai.</div>
+        </div>
+      </div>
+
+    </main>
+
+  </div>
 
   <!-- ========================================================= -->
-  <!-- PAGE 3: COL Z "CHECK" BOXES — BOX NO & QC STATUS (OK/PENDING) -->
+  <!-- MANUAL ISBN STOCK & LOCATION EDIT MODAL                   -->
   <!-- ========================================================= -->
-  <main id="page-3" class="hidden max-w-2xl mx-auto px-4 pt-4 space-y-4">
-
-    <div class="ui-card p-4 space-y-2">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
+  <div id="editIsbnModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="ui-card w-full max-w-md p-5 space-y-4 border-amber-500/40 shadow-2xl">
+      <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-sm font-extrabold text-white">Important "Check" Boxes (Column Z)</h2>
-          <p class="text-xs text-slate-400">Jin boxes me Column Z <strong class="text-amber-300">Check</strong> hai, unka Box No aur QC status (OK / PENDING)</p>
+          <h3 class="text-sm font-extrabold text-white">✏️ Manual Stock &amp; Location Update</h3>
+          <p class="text-[11px] text-slate-400">Sheet stock alag aur Manual stock alag export column me save hoga</p>
         </div>
-        <div class="flex gap-2 text-xs font-bold">
-          <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30">
-            Check Boxes: <span id="p3CheckCount">0</span>
-          </span>
-          <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-            OK: <span id="p3OkCount">0</span>
-          </span>
-          <span class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30">
-            Pending: <span id="p3PendingCount">0</span>
-          </span>
+        <button onclick="closeEditModal()" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between">
+          <div>
+            <div class="text-[10px] uppercase text-slate-400">Target ISBN</div>
+            <div id="editModalIsbn" class="font-mono font-extrabold text-base text-blue-400"></div>
+          </div>
+          <div class="text-right">
+            <div class="text-[10px] uppercase text-slate-400">Stock Sheet Qty (Original)</div>
+            <div id="editModalSheetQty" class="font-mono font-extrabold text-base text-slate-300">0</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-bold uppercase text-emerald-400 mb-1">Manual Found Qty *</label>
+            <input
+              id="editModalManualQty"
+              type="number"
+              min="0"
+              placeholder="e.g. 10"
+              class="w-full inp-box px-3 py-2.5 text-sm font-mono font-bold border-emerald-600/70"
+            />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase text-sky-300 mb-1">Warehouse Location</label>
+            <input
+              id="editModalLocation"
+              type="text"
+              placeholder="e.g. WH-02 / RACK-A"
+              class="w-full inp-box px-3 py-2.5 text-sm font-mono uppercase"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Remark / Note (Optional)</label>
+          <input
+            id="editModalRemark"
+            type="text"
+            placeholder="e.g. Warehouse shelf me 10 pcs mile"
+            class="w-full inp-box px-3 py-2 text-xs"
+          />
         </div>
       </div>
-    </div>
 
-    <div id="checkBoxesList" class="space-y-2.5 text-xs">
-      <div class="ui-card p-6 text-center text-slate-400">
-        Sheet upload karein ya kisi box ko <strong class="text-amber-300">Check</strong> mark karein.
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+        <button onclick="closeEditModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">
+          Cancel
+        </button>
+        <button onclick="saveManualIsbnEdit()" class="btn-green px-4 py-2 rounded-lg text-xs font-extrabold text-white">
+          Save &amp; Auto-Sync
+        </button>
       </div>
     </div>
-  </main>
+  </div>
 
   <!-- ========================================================= -->
-  <!-- SYNC & SCAN SETTINGS MODAL (GITHUB sync_state.json + ALERTS) -->
+  <!-- AUTO-SYNC & SCAN SETTINGS MODAL                           -->
   <!-- ========================================================= -->
-  <div id="syncModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="syncModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="ui-card w-full max-w-md p-4 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-extrabold text-white">GitHub Sync (Phone ↔ Laptop) &amp; Alerts</h3>
+        <h3 class="text-sm font-extrabold text-white">⚡ Automatic Cloud Sync &amp; Scanner Settings</h3>
         <button onclick="toggleSyncModal()" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
       </div>
 
-      <div class="space-y-2 text-xs">
+      <div class="space-y-2.5 text-xs">
+        <div class="p-2.5 rounded-lg bg-emerald-950/50 border border-emerald-800/60 text-emerald-200 text-[11px] leading-relaxed">
+          <strong>Zero Manual Push/Pull:</strong> Ek baar Repo aur Token save karne ke baad har change automatically GitHub par save hota hai aur har device par apne aap load hota hai.
+        </div>
+
         <label class="block text-slate-300 font-bold">GitHub Repository (owner/repo)</label>
         <input
           type="text"
           id="ghRepoInput"
-          placeholder="e.g. 01001-sachin/warehouse-ops"
+          placeholder="e.g. sachin-01001/ISBN_For_Add_Packing2"
           onchange="updateScanSettings()"
           class="w-full inp-box px-3 py-2 text-xs font-mono"
         />
@@ -429,7 +684,7 @@
           </div>
         </div>
 
-        <label class="block text-slate-300 font-bold">GitHub Token (Fine-grained PAT: Contents Read &amp; Write)</label>
+        <label class="block text-slate-300 font-bold">GitHub Fine-Grained Token (Contents: Read &amp; Write)</label>
         <input
           type="password"
           id="ghTokenInput"
@@ -438,32 +693,34 @@
           class="w-full inp-box px-3 py-2 text-xs font-mono"
         />
 
-        <p class="text-[11px] text-slate-400 leading-relaxed">
-          Phone se <strong class="text-indigo-300">Push to GitHub</strong> karne par <code class="text-amber-300">sync_state.json</code> update hota hai; Laptop par <strong class="text-emerald-300">Pull from GitHub</strong> karne par wahi state load ho jaati hai.
-        </p>
+        <div class="flex items-center justify-between pt-1">
+          <span class="text-slate-300 font-bold">Automatic Background Sync</span>
+          <input type="checkbox" id="autoSyncToggle" checked onchange="updateScanSettings()" class="w-4 h-4 accent-emerald-500" />
+        </div>
 
         <div class="grid grid-cols-2 gap-2 pt-1">
-          <button onclick="pushToCloud()" class="btn-blue py-2 px-3 rounded-lg text-xs font-extrabold text-white">
-            ⬆️ Push to GitHub
+          <button onclick="pushToCloud(false)" class="btn-blue py-2 px-3 rounded-lg text-xs font-extrabold text-white">
+            ⬆️ Force Push Now
           </button>
-          <button onclick="pullFromCloud()" class="btn-green py-2 px-3 rounded-lg text-xs font-extrabold text-white">
-            ⬇️ Pull from GitHub
+          <button onclick="pullFromCloud(false)" class="btn-green py-2 px-3 rounded-lg text-xs font-extrabold text-white">
+            ⬇️ Force Pull Now
           </button>
         </div>
       </div>
 
       <div class="border-t border-slate-800 pt-3 space-y-2.5 text-xs">
         <div class="flex items-center justify-between">
-          <span class="text-slate-300 font-bold">Same-Label Scan Delay (2–3 sec)</span>
+          <span class="text-slate-300 font-bold">Same-Label Scan Delay</span>
           <select id="scanDelaySelect" onchange="updateScanSettings()" class="inp-box px-2.5 py-1.5 text-xs font-mono font-bold">
-            <option value="1000">1.0 sec</option>
-            <option value="1000" selected>1.0 sec</option>
-            <option value="1000">1.0 sec</option>
+            <option value="1500">1.5 sec</option>
+            <option value="2000">2.0 sec</option>
+            <option value="2500" selected>2.5 sec</option>
+            <option value="3000">3.0 sec</option>
           </select>
         </div>
 
         <div class="flex items-center justify-between">
-          <span class="text-slate-300 font-bold">Voice Announcement (Match / Reject)</span>
+          <span class="text-slate-300 font-bold">Voice Announcement</span>
           <input type="checkbox" id="voiceToggle" checked onchange="updateScanSettings()" class="w-4 h-4 accent-emerald-500" />
         </div>
 
@@ -476,7 +733,13 @@
   </div>
 
   <script>
+    // =========================================================
+    // STORAGE KEYS & DEFAULT ACCOUNTS
+    // =========================================================
     const STORAGE = {
+      AUTH_USERS: 'wh_gh_auth_users_v2',
+      SESSION: 'wh_gh_session_v2',
+      AUDIT_LOGS: 'wh_gh_audit_logs_v2',
       STOCK_MASTER: 'wh_gh_stock_master_v1',
       STOCK_FILE: 'wh_gh_stock_file_v1',
       STOCK_SCANS: 'wh_gh_stock_scans_v1',
@@ -488,6 +751,31 @@
       PAGE: 'wh_gh_page_v1',
       SETTINGS: 'wh_gh_settings_v1'
     };
+
+    // Default Admin & Packer (SHA-256 hashed passwords)
+    // admin / admin123 | packer1 / 123456
+    const SEED_USERS = {
+      admin: {
+        username: 'admin',
+        name: 'Sachin (Admin)',
+        role: 'ADMIN',
+        passHash: '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
+        active: true,
+        createdAt: '2026-12-14'
+      },
+      packer1: {
+        username: 'packer1',
+        name: 'Packer 01',
+        role: 'PACKER',
+        passHash: '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92',
+        active: true,
+        createdAt: '2026-12-14'
+      }
+    };
+
+    let authUsers = {};
+    let currentUser = null;
+    let auditLogs = [];
 
     let currentPage = 1;
     let stockMaster = {};
@@ -505,6 +793,7 @@
       ghBranch: 'main',
       ghToken: '',
       room: 'DEFAULT',
+      autoSync: true,
       delayMs: 2500,
       voice: true,
       vibrate: true
@@ -515,8 +804,15 @@
     let lastScanCode = '';
     let lastScanTimestamp = 0;
     let cooldownInterval = null;
+    let editingIsbn = null;
 
-    const bcChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('wh_ops_gh_channel') : null;
+    // Auto-Sync state variables
+    let autoPushTimer = null;
+    let autoPullInterval = null;
+    let isSyncingNow = false;
+    let lastRemoteUpdatedAt = '';
+
+    const bcChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('wh_ops_gh_channel_v2') : null;
     if (bcChannel) {
       bcChannel.onmessage = (ev) => {
         if (ev.data && ev.data.type === 'DATA_UPDATED') {
@@ -525,30 +821,186 @@
       };
     }
 
-    window.addEventListener('DOMContentLoaded', () => {
+    // =========================================================
+    // AUTO-DETECT GITHUB REPO FROM GITHUB PAGES URL
+    // =========================================================
+    function detectRepoFromLocation() {
+      try {
+        const host = window.location.hostname; // e.g. sachin-01001.github.io
+        const pathParts = window.location.pathname.split('/').filter(Boolean);
+        if (host.endsWith('.github.io') && pathParts.length > 0) {
+          const owner = host.replace('.github.io', '');
+          const repo = pathParts[0];
+          return `${owner}/${repo}`;
+        }
+      } catch (e) {}
+      return '';
+    }
+
+    // =========================================================
+    // CRYPTO & AUTHENTICATION (ADMIN & PACKER)
+    // =========================================================
+    async function sha256(text) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function loadAuthUsers() {
+      try {
+        const stored = JSON.parse(localStorage.getItem(STORAGE.AUTH_USERS) || '{}');
+        authUsers = Object.keys(stored).length ? stored : { ...SEED_USERS };
+      } catch (e) {
+        authUsers = { ...SEED_USERS };
+      }
+      if (!authUsers.admin) {
+        authUsers.admin = { ...SEED_USERS.admin };
+      }
+      localStorage.setItem(STORAGE.AUTH_USERS, JSON.stringify(authUsers));
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const btn = document.getElementById('loginSubmitBtn');
+      const errEl = document.getElementById('loginError');
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'Checking & Syncing...';
+
+      const u = document.getElementById('loginUser').value.trim().toLowerCase();
+      const p = document.getElementById('loginPass').value;
+
+      // Try silent pull before validating so newly created Packer IDs on another device work immediately!
+      if (settings.ghRepo) {
+        await pullFromCloud(true);
+      }
+
+      loadAuthUsers();
+      const hash = await sha256(p);
+      const record = authUsers[u];
+
+      if (record && record.active !== false && record.passHash === hash) {
+        currentUser = {
+          username: record.username,
+          name: record.name,
+          role: record.role,
+          loginAt: Date.now()
+        };
+        sessionStorage.setItem(STORAGE.SESSION, JSON.stringify(currentUser));
+        unlockAppForUser(currentUser);
+      } else {
+        errEl.classList.remove('hidden');
+      }
+
+      btn.disabled = false;
+      btn.textContent = 'Login & Auto-Sync Data';
+    }
+
+    function unlockAppForUser(user) {
+      document.getElementById('authGate').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+
+      document.getElementById('loggedUserName').textContent = user.name;
+      const badge = document.getElementById('roleBadge');
+      badge.textContent = user.role;
+
+      const isAdmin = user.role === 'ADMIN';
+      badge.className = isAdmin
+        ? 'px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30'
+        : 'px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+
+      // Role-Based UI Permissions
+      const navGrid = document.getElementById('navTabsGrid');
+      const tab4 = document.getElementById('tab4');
+      const adminStockCtrl = document.getElementById('adminStockControls');
+      const adminSheetCtrl = document.getElementById('adminSheetControls');
+      const headerSyncBtn = document.getElementById('headerSyncBtn');
+
+      if (isAdmin) {
+        navGrid.classList.remove('grid-cols-3');
+        navGrid.classList.add('grid-cols-4');
+        tab4.classList.remove('hidden');
+        adminStockCtrl.classList.remove('hidden');
+        adminSheetCtrl.classList.remove('hidden');
+        headerSyncBtn.classList.remove('hidden');
+      } else {
+        navGrid.classList.remove('grid-cols-4');
+        navGrid.classList.add('grid-cols-3');
+        tab4.classList.add('hidden');
+        adminStockCtrl.classList.add('hidden');
+        adminSheetCtrl.classList.add('hidden');
+        headerSyncBtn.classList.add('hidden');
+        if (currentPage === 4) switchPage(1, false);
+      }
+
+      reloadAllFromStorage();
+      startAutoSyncEngine();
+    }
+
+    function logoutUser() {
+      stopCam();
+      if (autoPullInterval) clearInterval(autoPullInterval);
+      sessionStorage.removeItem(STORAGE.SESSION);
+      currentUser = null;
+      document.getElementById('appShell').classList.add('hidden');
+      document.getElementById('authGate').classList.remove('hidden');
+      document.getElementById('loginPass').value = '';
+    }
+
+    // =========================================================
+    // INITIALIZATION & STORAGE RELOAD
+    // =========================================================
+    window.addEventListener('DOMContentLoaded', async () => {
       try {
         const savedSet = JSON.parse(localStorage.getItem(STORAGE.SETTINGS) || '{}');
         settings = { ...settings, ...savedSet };
       } catch (e) {}
 
+      // Auto-fill repo if hosted on github.io and not yet set
+      if (!settings.ghRepo) {
+        const autoRepo = detectRepoFromLocation();
+        if (autoRepo) {
+          settings.ghRepo = autoRepo;
+          localStorage.setItem(STORAGE.SETTINGS, JSON.stringify(settings));
+        }
+      }
+
       document.getElementById('ghRepoInput').value = settings.ghRepo || '';
       document.getElementById('ghBranchInput').value = settings.ghBranch || 'main';
       document.getElementById('ghTokenInput').value = settings.ghToken || '';
       document.getElementById('syncRoomInput').value = settings.room || 'DEFAULT';
+      document.getElementById('autoSyncToggle').checked = settings.autoSync !== false;
       document.getElementById('scanDelaySelect').value = String(settings.delayMs || 2500);
       document.getElementById('voiceToggle').checked = Boolean(settings.voice);
       document.getElementById('vibrateToggle').checked = Boolean(settings.vibrate);
-      updateSyncStatusLabel();
 
-      reloadAllFromStorage();
+      if (settings.ghRepo) {
+        document.getElementById('loginRepoBadge').textContent = settings.ghRepo;
+      }
+
+      updateSyncStatusLabel();
+      loadAuthUsers();
+
+      // Check existing session
+      try {
+        const sess = JSON.parse(sessionStorage.getItem(STORAGE.SESSION) || 'null');
+        if (sess && authUsers[sess.username] && authUsers[sess.username].active !== false) {
+          currentUser = sess;
+          unlockAppForUser(currentUser);
+        } else if (settings.ghRepo) {
+          // Pre-fetch latest users & state silently on login screen
+          await pullFromCloud(true);
+        }
+      } catch (e) {}
 
       const savedPage = parseInt(localStorage.getItem(STORAGE.PAGE) || '1', 10);
-      if ([1, 2, 3].includes(savedPage)) {
+      if ([1, 2, 3, 4].includes(savedPage)) {
         switchPage(savedPage, false);
       }
     });
 
     function reloadAllFromStorage() {
+      loadAuthUsers();
+      auditLogs = JSON.parse(localStorage.getItem(STORAGE.AUDIT_LOGS) || '[]');
       stockMaster = JSON.parse(localStorage.getItem(STORAGE.STOCK_MASTER) || '{}');
       stockFile = localStorage.getItem(STORAGE.STOCK_FILE) || 'No stock file';
       stockScans = JSON.parse(localStorage.getItem(STORAGE.STOCK_SCANS) || '[]');
@@ -564,6 +1016,7 @@
       renderHeaderAndChips();
       renderSavedList();
       renderCheckStatusPage();
+      renderAdminPanel();
 
       if (activeSeries && boxesMap[activeSeries]) {
         document.getElementById('boxSeriesInput').value = activeSeries;
@@ -575,10 +1028,396 @@
       if (bcChannel) {
         bcChannel.postMessage({ type: 'DATA_UPDATED', at: Date.now() });
       }
+      scheduleAutoPush();
     }
 
     // =========================================================
-    // VOICE + VIBRATION + 2.5s COOLDOWN FEEDBACK
+    // AUTOMATIC BACKGROUND CLOUD SYNC (NO MANUAL PUSH/PULL)
+    // =========================================================
+    function startAutoSyncEngine() {
+      if (autoPullInterval) clearInterval(autoPullInterval);
+      // Initial auto-pull on login
+      if (settings.autoSync && settings.ghRepo) {
+        pullFromCloud(true);
+      }
+      // Poll every 12 seconds for updates from other devices (Phone <-> PC)
+      autoPullInterval = setInterval(() => {
+        if (settings.autoSync && settings.ghRepo && !isSyncingNow && !autoPushTimer) {
+          pullFromCloud(true);
+        }
+      }, 12000);
+    }
+
+    function scheduleAutoPush() {
+      if (!settings.autoSync || !settings.ghRepo || !settings.ghToken) return;
+      clearTimeout(autoPushTimer);
+      setSyncIndicator('Syncing...', 'bg-amber-400 animate-ping');
+      autoPushTimer = setTimeout(async () => {
+        autoPushTimer = null;
+        await pushToCloud(true);
+      }, 1500);
+    }
+
+    async function forceFullSyncNow() {
+      if (!settings.ghRepo) return alert('Pehle GitHub Repo configure karein.');
+      await pullFromCloud(false);
+      if (settings.ghToken) await pushToCloud(false);
+    }
+
+    function setSyncIndicator(label, dotCls) {
+      const el = document.getElementById('syncStatusText');
+      const dot = document.getElementById('autoSyncDot');
+      if (el) el.textContent = label;
+      if (dot) dot.className = `inline-block w-2 h-2 rounded-full ml-0.5 ${dotCls}`;
+    }
+
+    function updateScanSettings() {
+      settings.ghRepo = (document.getElementById('ghRepoInput').value || '').trim();
+      settings.ghBranch = (document.getElementById('ghBranchInput').value || 'main').trim() || 'main';
+      settings.ghToken = (document.getElementById('ghTokenInput').value || '').trim();
+      settings.room = (document.getElementById('syncRoomInput').value || 'DEFAULT').trim().toUpperCase();
+      settings.autoSync = document.getElementById('autoSyncToggle').checked;
+      settings.delayMs = parseInt(document.getElementById('scanDelaySelect').value || '2500', 10);
+      settings.voice = document.getElementById('voiceToggle').checked;
+      settings.vibrate = document.getElementById('vibrateToggle').checked;
+      localStorage.setItem(STORAGE.SETTINGS, JSON.stringify(settings));
+      updateSyncStatusLabel();
+      if (currentUser) startAutoSyncEngine();
+    }
+
+    function updateSyncStatusLabel() {
+      const el = document.getElementById('syncStatusText');
+      if (!el) return;
+      if (settings.ghRepo && settings.ghToken && settings.autoSync) {
+        el.textContent = 'Auto-Sync Live';
+        el.className = 'text-emerald-300 font-semibold';
+        setSyncIndicator('Auto-Sync Live', 'bg-emerald-400');
+      } else if (settings.ghRepo) {
+        el.textContent = 'Read-Only Cloud';
+        el.className = 'text-sky-300 font-semibold';
+        setSyncIndicator('Read-Only Cloud', 'bg-sky-400');
+      } else {
+        el.textContent = 'Local Only';
+        el.className = 'text-amber-300 font-semibold';
+        setSyncIndicator('Local Only', 'bg-amber-400');
+      }
+    }
+
+    function buildSyncPayload() {
+      const nowIso = new Date().toISOString();
+      lastRemoteUpdatedAt = nowIso;
+      return {
+        room: settings.room,
+        updatedAt: nowIso,
+        authUsers,
+        auditLogs,
+        stockMaster,
+        stockFile,
+        stockScans,
+        boxesMap,
+        fileName,
+        savedQc,
+        activeSeries,
+        drafts
+      };
+    }
+
+    function applySyncPayload(data) {
+      if (!data) return;
+      if (data.updatedAt) lastRemoteUpdatedAt = data.updatedAt;
+
+      if (data.authUsers && Object.keys(data.authUsers).length) {
+        authUsers = data.authUsers;
+        localStorage.setItem(STORAGE.AUTH_USERS, JSON.stringify(authUsers));
+      }
+      if (Array.isArray(data.auditLogs)) {
+        auditLogs = data.auditLogs;
+        localStorage.setItem(STORAGE.AUDIT_LOGS, JSON.stringify(auditLogs));
+      }
+      if (data.stockMaster) {
+        stockMaster = data.stockMaster;
+        localStorage.setItem(STORAGE.STOCK_MASTER, JSON.stringify(stockMaster));
+      }
+      if (typeof data.stockFile === 'string') {
+        stockFile = data.stockFile;
+        localStorage.setItem(STORAGE.STOCK_FILE, stockFile);
+      }
+      if (Array.isArray(data.stockScans)) {
+        stockScans = data.stockScans;
+        localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
+      }
+      if (data.boxesMap) {
+        boxesMap = data.boxesMap;
+        localStorage.setItem(STORAGE.BOXES, JSON.stringify(boxesMap));
+      }
+      if (typeof data.fileName === 'string') {
+        fileName = data.fileName;
+        localStorage.setItem(STORAGE.FILE, fileName);
+      }
+      if (data.savedQc) {
+        savedQc = data.savedQc;
+        localStorage.setItem(STORAGE.SAVED, JSON.stringify(savedQc));
+      }
+      if (data.drafts) {
+        drafts = data.drafts;
+        localStorage.setItem(STORAGE.DRAFTS, JSON.stringify(drafts));
+      }
+      if (typeof data.activeSeries === 'string') {
+        activeSeries = data.activeSeries;
+        localStorage.setItem(STORAGE.ACTIVE, activeSeries);
+      }
+
+      const lastTimeEl = document.getElementById('lastSyncTimeText');
+      if (lastTimeEl) lastTimeEl.textContent = new Date().toLocaleTimeString();
+
+      reloadAllFromStorage();
+    }
+
+    function toBase64Utf8(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function fromBase64Utf8(b64) {
+      const clean = b64.replace(/\s+/g, '');
+      const bin = atob(clean);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    async function pushToCloud(silent = false) {
+      if (!silent) updateScanSettings();
+      const repo = settings.ghRepo;
+      const branch = settings.ghBranch || 'main';
+      const token = settings.ghToken;
+
+      if (!repo || !token) {
+        if (!silent) alert('GitHub Repository (owner/repo) aur Token daalein.');
+        return;
+      }
+
+      isSyncingNow = true;
+      try {
+        const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json`;
+        const headers = {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        };
+
+        let sha = undefined;
+        const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}&_t=${Date.now()}`, { headers });
+        if (getRes.ok) {
+          const existing = await getRes.json();
+          sha = existing.sha;
+        }
+
+        const jsonStr = JSON.stringify(buildSyncPayload(), null, 2);
+        const putRes = await fetch(apiUrl, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            message: `Auto-sync by ${currentUser ? currentUser.username : 'system'} (${new Date().toISOString()})`,
+            content: toBase64Utf8(jsonStr),
+            branch,
+            ...(sha ? { sha } : {})
+          })
+        });
+
+        if (!putRes.ok) {
+          const errText = await putRes.text();
+          throw new Error(`HTTP ${putRes.status}: ${errText}`);
+        }
+
+        setSyncIndicator('Auto-Sync Live', 'bg-emerald-400');
+        const lastTimeEl = document.getElementById('lastSyncTimeText');
+        if (lastTimeEl) lastTimeEl.textContent = new Date().toLocaleTimeString();
+
+        if (!silent) {
+          speakAlert('Synced to cloud');
+          alert('Data cloud par save ho gaya!');
+        }
+      } catch (err) {
+        setSyncIndicator('Sync Error', 'bg-rose-500');
+        if (!silent) alert('GitHub Push error: ' + err.message);
+      } finally {
+        isSyncingNow = false;
+      }
+    }
+
+    async function pullFromCloud(silent = false) {
+      if (!silent) updateScanSettings();
+      const repo = settings.ghRepo;
+      const branch = settings.ghBranch || 'main';
+      const token = settings.ghToken;
+
+      if (!repo) {
+        if (!silent) alert('GitHub Repository (owner/repo) daalein.');
+        return;
+      }
+
+      isSyncingNow = true;
+      try {
+        // Use GitHub Contents API with cache-buster when token exists, or raw GitHub URL for public repos
+        let decoded = null;
+        if (token) {
+          const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json?ref=${encodeURIComponent(branch)}&_t=${Date.now()}`;
+          const res = await fetch(apiUrl, {
+            headers: {
+              'Accept': 'application/vnd.github+json',
+              'Authorization': `Bearer ${token}`
+            }
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const fileObj = await res.json();
+          decoded = JSON.parse(fromBase64Utf8(fileObj.content || ''));
+        } else {
+          const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/sync_state.json?_t=${Date.now()}`;
+          const res = await fetch(rawUrl);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          decoded = await res.json();
+        }
+
+        if (decoded && (!lastRemoteUpdatedAt || decoded.updatedAt !== lastRemoteUpdatedAt || !silent)) {
+          applySyncPayload(decoded);
+        }
+        updateSyncStatusLabel();
+        if (!silent) {
+          speakAlert('Synced from cloud');
+          toggleSyncModal();
+          alert('Latest data load ho gaya!');
+        }
+      } catch (err) {
+        if (!silent) alert('GitHub Pull error: ' + err.message);
+      } finally {
+        isSyncingNow = false;
+      }
+    }
+
+    // =========================================================
+    // ADMIN PANEL: CREATE / TOGGLE PACKER USERS & AUDIT LOGS
+    // =========================================================
+    async function handleCreateUser(e) {
+      e.preventDefault();
+      if (!currentUser || currentUser.role !== 'ADMIN') {
+        return alert('Sirf Admin naya user bana sakta hai.');
+      }
+
+      const name = document.getElementById('newStaffName').value.trim();
+      const username = document.getElementById('newStaffId').value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      const pass = document.getElementById('newStaffPass').value;
+      const role = document.getElementById('newStaffRole').value;
+
+      if (!name || !username || !pass) return;
+      const passHash = await sha256(pass);
+
+      authUsers[username] = {
+        username,
+        name,
+        role,
+        passHash,
+        active: true,
+        createdAt: new Date().toISOString().slice(0, 10)
+      };
+
+      localStorage.setItem(STORAGE.AUTH_USERS, JSON.stringify(authUsers));
+      document.getElementById('newStaffName').value = '';
+      document.getElementById('newStaffId').value = '';
+      document.getElementById('newStaffPass').value = '';
+
+      renderAdminPanel();
+      notifyLocalPeers();
+      alert(`User "${username}" (${role}) create ho gaya aur auto-sync ho raha hai!`);
+    }
+
+    function toggleUserStatus(username) {
+      if (username === 'admin') return alert('Main admin account disable nahi ho sakta.');
+      if (!authUsers[username]) return;
+      authUsers[username].active = authUsers[username].active === false ? true : false;
+      localStorage.setItem(STORAGE.AUTH_USERS, JSON.stringify(authUsers));
+      renderAdminPanel();
+      notifyLocalPeers();
+    }
+
+    function deleteUserAccount(username) {
+      if (username === 'admin') return alert('Main admin delete nahi ho sakta.');
+      if (!confirm(`User "${username}" ko permanently delete karein?`)) return;
+      delete authUsers[username];
+      localStorage.setItem(STORAGE.AUTH_USERS, JSON.stringify(authUsers));
+      renderAdminPanel();
+      notifyLocalPeers();
+    }
+
+    function clearAuditLogs() {
+      if (!confirm('Manual edit audit logs clear karein?')) return;
+      auditLogs = [];
+      localStorage.setItem(STORAGE.AUDIT_LOGS, '[]');
+      renderAdminPanel();
+      notifyLocalPeers();
+    }
+
+    function renderAdminPanel() {
+      const usersEl = document.getElementById('usersListContainer');
+      if (usersEl) {
+        const list = Object.values(authUsers);
+        usersEl.innerHTML = list.map(u => {
+          const isAdm = u.role === 'ADMIN';
+          const isActive = u.active !== false;
+          return `
+            <div class="p-3 rounded-xl bg-slate-900 border ${isActive ? 'border-slate-800' : 'border-rose-900/60 opacity-60'} flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-white">${u.name}</span>
+                  <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-800 text-sky-300">@${u.username}</span>
+                  <span class="text-[10px] font-extrabold px-2 py-0.5 rounded ${isAdm ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'}">${u.role}</span>
+                </div>
+                <div class="text-[11px] text-slate-400 mt-0.5">
+                  Status: <strong class="${isActive ? 'text-emerald-400' : 'text-rose-400'}">${isActive ? 'Active' : 'Disabled'}</strong> • Created: ${u.createdAt || '-'}
+                </div>
+              </div>
+              ${u.username !== 'admin' ? `
+                <div class="flex items-center gap-1.5">
+                  <button onclick="toggleUserStatus('${u.username}')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold">
+                    ${isActive ? 'Disable' : 'Enable'}
+                  </button>
+                  <button onclick="deleteUserAccount('${u.username}')" class="px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900 text-rose-300 font-semibold">
+                    Delete
+                  </button>
+                </div>
+              ` : `<span class="text-[11px] text-slate-500 font-mono">Primary Owner</span>`}
+            </div>
+          `;
+        }).join('');
+      }
+
+      const logsEl = document.getElementById('auditLogsContainer');
+      if (logsEl) {
+        if (!auditLogs.length) {
+          logsEl.innerHTML = `<div class="text-slate-500 py-3 text-center">Abhi koi manual stock/location edit nahi hua hai.</div>`;
+        } else {
+          logsEl.innerHTML = auditLogs.map(log => `
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+              <div>
+                <span class="font-mono font-bold text-amber-300">${log.isbn}</span>
+                <span class="text-slate-300 ml-1.5">Sheet: <strong>${log.sheetQty}</strong> → Manual: <strong class="text-emerald-400">${log.manualQty}</strong></span>
+                ${log.location ? `<span class="text-sky-300 font-mono ml-1.5">[${log.location}]</span>` : ''}
+                ${log.remark ? `<div class="text-[11px] text-slate-400 mt-0.5">Note: ${log.remark}</div>` : ''}
+              </div>
+              <div class="text-right shrink-0 text-[11px]">
+                <div class="font-bold text-white">${log.by}</div>
+                <div class="text-slate-500 font-mono">${log.at}</div>
+              </div>
+            </div>
+          `).join('');
+        }
+      }
+    }
+
+    // =========================================================
+    // VOICE + VIBRATION + COOLDOWN FEEDBACK
     // =========================================================
     function speakAlert(text) {
       if (!settings.voice || !('speechSynthesis' in window)) return;
@@ -660,219 +1499,49 @@
       return true;
     }
 
-    // =========================================================
-    // GITHUB REPO SYNC (sync_state.json)
-    // =========================================================
     function toggleSyncModal() {
       document.getElementById('syncModal').classList.toggle('hidden');
-    }
-
-    function updateScanSettings() {
-      settings.ghRepo = (document.getElementById('ghRepoInput').value || '').trim();
-      settings.ghBranch = (document.getElementById('ghBranchInput').value || 'main').trim() || 'main';
-      settings.ghToken = (document.getElementById('ghTokenInput').value || '').trim();
-      settings.room = (document.getElementById('syncRoomInput').value || 'DEFAULT').trim().toUpperCase();
-      settings.delayMs = parseInt(document.getElementById('scanDelaySelect').value || '2500', 10);
-      settings.voice = document.getElementById('voiceToggle').checked;
-      settings.vibrate = document.getElementById('vibrateToggle').checked;
-      localStorage.setItem(STORAGE.SETTINGS, JSON.stringify(settings));
-      updateSyncStatusLabel();
-    }
-
-    function updateSyncStatusLabel() {
-      const el = document.getElementById('syncStatusText');
-      const dEl = document.getElementById('delayBadgeText');
-      if (dEl) dEl.textContent = `${((settings.delayMs || 2500) / 1000).toFixed(1)}s`;
-      if (!el) return;
-      if (settings.ghRepo) {
-        el.textContent = `GitHub (${settings.ghRepo})`;
-        el.className = 'text-emerald-300 font-semibold';
-      } else {
-        el.textContent = 'Local Only';
-        el.className = 'text-amber-300 font-semibold';
-      }
-    }
-
-    function buildSyncPayload() {
-      return {
-        room: settings.room,
-        updatedAt: new Date().toISOString(),
-        stockMaster,
-        stockFile,
-        stockScans,
-        boxesMap,
-        fileName,
-        savedQc,
-        activeSeries,
-        drafts
-      };
-    }
-
-    function applySyncPayload(data) {
-      if (!data) return;
-      if (data.stockMaster) {
-        stockMaster = data.stockMaster;
-        localStorage.setItem(STORAGE.STOCK_MASTER, JSON.stringify(stockMaster));
-      }
-      if (typeof data.stockFile === 'string') {
-        stockFile = data.stockFile;
-        localStorage.setItem(STORAGE.STOCK_FILE, stockFile);
-      }
-      if (Array.isArray(data.stockScans)) {
-        stockScans = data.stockScans;
-        localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
-      }
-      if (data.boxesMap) {
-        boxesMap = data.boxesMap;
-        localStorage.setItem(STORAGE.BOXES, JSON.stringify(boxesMap));
-      }
-      if (typeof data.fileName === 'string') {
-        fileName = data.fileName;
-        localStorage.setItem(STORAGE.FILE, fileName);
-      }
-      if (data.savedQc) {
-        savedQc = data.savedQc;
-        localStorage.setItem(STORAGE.SAVED, JSON.stringify(savedQc));
-      }
-      if (data.drafts) {
-        drafts = data.drafts;
-        localStorage.setItem(STORAGE.DRAFTS, JSON.stringify(drafts));
-      }
-      if (typeof data.activeSeries === 'string') {
-        activeSeries = data.activeSeries;
-        localStorage.setItem(STORAGE.ACTIVE, activeSeries);
-      }
-      reloadAllFromStorage();
-      notifyLocalPeers();
-    }
-
-    function toBase64Utf8(str) {
-      const bytes = new TextEncoder().encode(str);
-      let bin = '';
-      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-      return btoa(bin);
-    }
-
-    function fromBase64Utf8(b64) {
-      const clean = b64.replace(/\s+/g, '');
-      const bin = atob(clean);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return new TextDecoder().decode(bytes);
-    }
-
-    async function pushToCloud() {
-      updateScanSettings();
-      const repo = settings.ghRepo;
-      const branch = settings.ghBranch || 'main';
-      const token = settings.ghToken;
-
-      if (!repo || !token) {
-        alert('GitHub Repository (owner/repo) aur Token daalein.');
-        return;
-      }
-
-      try {
-        const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json`;
-        const headers = {
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'application/vnd.github+json',
-          'Content-Type': 'application/json'
-        };
-
-        let sha = undefined;
-        const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}`, { headers });
-        if (getRes.ok) {
-          const existing = await getRes.json();
-          sha = existing.sha;
-        }
-
-        const jsonStr = JSON.stringify(buildSyncPayload(), null, 2);
-        const putRes = await fetch(apiUrl, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({
-            message: `Sync state (${new Date().toISOString()})`,
-            content: toBase64Utf8(jsonStr),
-            branch,
-            ...(sha ? { sha } : {})
-          })
-        });
-
-        if (!putRes.ok) {
-          const errText = await putRes.text();
-          throw new Error(`HTTP ${putRes.status}: ${errText}`);
-        }
-
-        speakAlert('Uploaded to GitHub');
-        alert('Data GitHub sync_state.json me save ho gaya!');
-      } catch (err) {
-        alert('GitHub Push error: ' + err.message);
-      }
-    }
-
-    async function pullFromCloud() {
-      updateScanSettings();
-      const repo = settings.ghRepo;
-      const branch = settings.ghBranch || 'main';
-      const token = settings.ghToken;
-
-      if (!repo) {
-        alert('GitHub Repository (owner/repo) daalein.');
-        return;
-      }
-
-      try {
-        const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json?ref=${encodeURIComponent(branch)}`;
-        const headers = {
-          'Accept': 'application/vnd.github+json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        };
-
-        const res = await fetch(apiUrl, { headers });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-
-        const fileObj = await res.json();
-        const decoded = JSON.parse(fromBase64Utf8(fileObj.content || ''));
-        applySyncPayload(decoded);
-        speakAlert('Synced from GitHub');
-        toggleSyncModal();
-        alert('GitHub se latest data load ho gaya!');
-      } catch (err) {
-        alert('GitHub Pull error: ' + err.message);
-      }
     }
 
     // =========================================================
     // NAVIGATION & EXCEL EXPORT
     // =========================================================
     async function switchPage(page, stopCamera = true) {
+      if (page === 4 && (!currentUser || currentUser.role !== 'ADMIN')) {
+        page = 1;
+      }
       if (stopCamera) await stopCam();
       currentPage = page;
       localStorage.setItem(STORAGE.PAGE, String(page));
 
-      [1, 2, 3].forEach(p => {
-        document.getElementById(`page-${p}`).classList.toggle('hidden', p !== page);
-        document.getElementById(`tab${p}`).className = p === page
-          ? 'py-2 px-2 rounded-lg text-xs font-bold btn-blue text-white'
-          : 'py-2 px-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white';
+      [1, 2, 3, 4].forEach(p => {
+        const pgEl = document.getElementById(`page-${p}`);
+        const tbEl = document.getElementById(`tab${p}`);
+        if (pgEl) pgEl.classList.toggle('hidden', p !== page);
+        if (tbEl) {
+          tbEl.className = p === page
+            ? 'py-2 px-1.5 rounded-lg text-xs font-bold btn-blue text-white truncate'
+            : `py-2 px-1.5 rounded-lg text-xs font-bold ${p === 4 ? 'text-amber-300' : 'text-slate-400'} hover:text-white truncate`;
+        }
       });
 
       const expBtn = document.getElementById('exportBtn');
       if (page === 1) expBtn.textContent = 'Export Stock Excel';
       else if (page === 2) expBtn.textContent = 'Export QC Excel';
-      else {
+      else if (page === 3) {
         expBtn.textContent = 'Export Check Status';
         renderCheckStatusPage();
+      } else {
+        expBtn.textContent = 'Export Audit Excel';
+        renderAdminPanel();
       }
     }
 
     function exportCurrentViewExcel() {
       if (currentPage === 1) exportStockExcel();
       else if (currentPage === 2) exportQcExcel();
-      else exportCheckStatusExcel();
+      else if (currentPage === 3) exportCheckStatusExcel();
+      else exportAuditExcel();
     }
 
     function cleanVal(v) {
@@ -905,7 +1574,32 @@
     }
 
     // =========================================================
-    // PAGE 1: STOCK SCAN LOGIC
+    // STOCK MASTER HELPERS (SHEET QTY + MANUAL QTY + LOCATION)
+    // =========================================================
+    function getStockEntry(isbn) {
+      const raw = stockMaster[isbn];
+      if (raw === undefined || raw === null) {
+        return { exists: false, sheetQty: 0, manualQty: null, location: '', remark: '', updatedBy: '' };
+      }
+      if (typeof raw === 'number') {
+        return { exists: true, sheetQty: raw, manualQty: null, location: '', remark: '', updatedBy: 'Stock Sheet' };
+      }
+      return {
+        exists: true,
+        sheetQty: Number(raw.sheetQty ?? 0),
+        manualQty: (raw.manualQty !== null && raw.manualQty !== undefined && raw.manualQty !== '') ? Number(raw.manualQty) : null,
+        location: raw.location || '',
+        remark: raw.remark || '',
+        updatedBy: raw.updatedBy || ''
+      };
+    }
+
+    function getEffectiveQty(entry) {
+      return entry.manualQty !== null ? entry.manualQty : entry.sheetQty;
+    }
+
+    // =========================================================
+    // PAGE 1: STOCK SCAN + MANUAL QTY/LOCATION EDIT + EXPORT
     // =========================================================
     function handleStockUpload(e) {
       const file = e.target.files[0];
@@ -919,7 +1613,16 @@
           const isbn = cleanVal(r[0]);
           if (!isbn || ['ISBN', 'ISBN13', 'ISBN10'].includes(isbn)) return;
           const qty = parseInt(String(r[1] ?? '0').replace(/[^0-9-]/g, ''), 10);
-          nextMap[isbn] = isNaN(qty) ? 0 : qty;
+          const loc = String(r[2] ?? '').trim().toUpperCase();
+          const prev = getStockEntry(isbn);
+
+          nextMap[isbn] = {
+            sheetQty: isNaN(qty) ? 0 : qty,
+            manualQty: prev.manualQty, // Preserve existing manual override if re-uploading sheet
+            location: loc || prev.location || '',
+            remark: prev.remark || '',
+            updatedBy: prev.manualQty !== null ? prev.updatedBy : 'Stock Sheet'
+          };
         });
         stockMaster = nextMap;
         stockFile = file.name;
@@ -961,43 +1664,156 @@
       if (!isbn) return;
       if (!canAcceptScan(`ST:${isbn}`)) return;
 
-      if (!Object.keys(stockMaster).length) {
-        triggerScanFeedback(false, 'No stock file');
-        alert('Pehle Stock Excel file upload karein.');
-        return;
-      }
-
-      const exists = Object.prototype.hasOwnProperty.call(stockMaster, isbn);
-      const qty = exists ? stockMaster[isbn] : 0;
-      const isOk = exists && qty > 0;
+      const entry = getStockEntry(isbn);
+      const effectiveQty = getEffectiveQty(entry);
+      const isOk = effectiveQty > 0;
+      const hasManual = entry.manualQty !== null;
 
       triggerScanFeedback(isOk, isOk ? 'OK packing' : 'Reject');
 
       const box = document.getElementById('stockResultBox');
       box.classList.remove('hidden', 'bg-emerald-950/70', 'border-emerald-700', 'bg-rose-950/70', 'border-rose-700');
+
+      const statusText = isOk
+        ? (hasManual ? 'OK - MANUAL OVERRIDE' : 'OK - PACKING')
+        : (entry.exists ? 'REJECT (0 STOCK)' : 'NOT IN SHEET (0)');
+
       if (isOk) {
         box.classList.add('bg-emerald-950/70', 'border-emerald-700');
         document.getElementById('stockResultTag').className = 'text-[11px] font-extrabold uppercase text-emerald-400';
-        document.getElementById('stockResultTag').textContent = 'OK - PACKING';
         document.getElementById('stockResultQty').className = 'text-2xl font-extrabold font-mono text-emerald-400';
       } else {
         box.classList.add('bg-rose-950/70', 'border-rose-700');
         document.getElementById('stockResultTag').className = 'text-[11px] font-extrabold uppercase text-rose-400';
-        document.getElementById('stockResultTag').textContent = exists ? 'REJECT (0 STOCK)' : 'NOT FOUND';
         document.getElementById('stockResultQty').className = 'text-2xl font-extrabold font-mono text-rose-400';
       }
+
+      document.getElementById('stockResultTag').textContent = statusText;
       document.getElementById('stockResultIsbn').textContent = isbn;
-      document.getElementById('stockResultQty').textContent = qty;
+      document.getElementById('stockResultMeta').textContent =
+        `Sheet: ${entry.sheetQty} | Manual: ${hasManual ? entry.manualQty : '-'} | Loc: ${entry.location || '-'}`;
+      document.getElementById('stockResultQty').textContent = effectiveQty;
+      document.getElementById('resultEditBtn').setAttribute('onclick', `openEditModal('${isbn}')`);
 
       stockScans.unshift({
         isbn,
-        stock: qty,
-        status: isOk ? 'OK - Packing' : 'REJECT',
+        sheetStock: entry.sheetQty,
+        manualStock: hasManual ? entry.manualQty : '',
+        stock: effectiveQty,
+        location: entry.location || '',
+        status: statusText,
+        updatedBy: currentUser ? currentUser.name : 'Operator',
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       });
       localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
       renderStockScans();
       notifyLocalPeers();
+    }
+
+    // Open Manual Edit Modal from Result Card, Scan List, or Direct Search
+    function openDirectIsbnEditor() {
+      const inp = document.getElementById('directEditSearchInput');
+      const isbn = cleanVal(inp.value);
+      if (!isbn) return alert('Pehle ISBN number likhein.');
+      inp.value = '';
+      openEditModal(isbn);
+    }
+
+    function openEditModal(isbn) {
+      editingIsbn = cleanVal(isbn);
+      const entry = getStockEntry(editingIsbn);
+      document.getElementById('editModalIsbn').textContent = editingIsbn;
+      document.getElementById('editModalSheetQty').textContent = entry.sheetQty;
+      document.getElementById('editModalManualQty').value = entry.manualQty !== null ? entry.manualQty : entry.sheetQty;
+      document.getElementById('editModalLocation').value = entry.location || '';
+      document.getElementById('editModalRemark').value = entry.remark || '';
+      document.getElementById('editIsbnModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('editModalManualQty').focus(), 50);
+    }
+
+    function closeEditModal() {
+      editingIsbn = null;
+      document.getElementById('editIsbnModal').classList.add('hidden');
+    }
+
+    function saveManualIsbnEdit() {
+      if (!editingIsbn) return;
+      const manualQty = parseInt(document.getElementById('editModalManualQty').value || '0', 10);
+      const safeManual = isNaN(manualQty) ? 0 : Math.max(0, manualQty);
+      const loc = document.getElementById('editModalLocation').value.trim().toUpperCase();
+      const remark = document.getElementById('editModalRemark').value.trim();
+      const prev = getStockEntry(editingIsbn);
+      const actor = currentUser ? `${currentUser.name} (${currentUser.role})` : 'Operator';
+
+      stockMaster[editingIsbn] = {
+        sheetQty: prev.sheetQty,
+        manualQty: safeManual,
+        location: loc,
+        remark: remark,
+        updatedBy: actor,
+        updatedAt: new Date().toISOString()
+      };
+
+      const newStatus = safeManual > 0 ? 'OK - MANUAL OVERRIDE' : 'REJECT (0 MANUAL)';
+
+      // Update any existing scans for this ISBN, or insert if not scanned yet
+      let foundInScans = false;
+      stockScans = stockScans.map(s => {
+        if (s.isbn !== editingIsbn) return s;
+        foundInScans = true;
+        return {
+          ...s,
+          sheetStock: prev.sheetQty,
+          manualStock: safeManual,
+          stock: safeManual,
+          location: loc,
+          status: newStatus,
+          updatedBy: actor
+        };
+      });
+
+      if (!foundInScans) {
+        stockScans.unshift({
+          isbn: editingIsbn,
+          sheetStock: prev.sheetQty,
+          manualStock: safeManual,
+          stock: safeManual,
+          location: loc,
+          status: newStatus,
+          updatedBy: actor,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        });
+      }
+
+      // Record in Audit Logs for Admin
+      auditLogs.unshift({
+        isbn: editingIsbn,
+        sheetQty: prev.sheetQty,
+        manualQty: safeManual,
+        location: loc,
+        remark: remark,
+        by: actor,
+        at: new Date().toLocaleString()
+      });
+
+      localStorage.setItem(STORAGE.STOCK_MASTER, JSON.stringify(stockMaster));
+      localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
+      localStorage.setItem(STORAGE.AUDIT_LOGS, JSON.stringify(auditLogs));
+
+      // Update result banner if showing same ISBN
+      if (document.getElementById('stockResultIsbn').textContent === editingIsbn) {
+        document.getElementById('stockResultQty').textContent = safeManual;
+        document.getElementById('stockResultMeta').textContent =
+          `Sheet: ${prev.sheetQty} | Manual: ${safeManual} | Loc: ${loc || '-'}`;
+        document.getElementById('stockResultTag').textContent = newStatus;
+      }
+
+      renderStockHeader();
+      renderStockScans();
+      renderAdminPanel();
+      notifyLocalPeers();
+      closeEditModal();
+      triggerScanFeedback(safeManual > 0, 'Updated');
     }
 
     function renderStockScans() {
@@ -1015,15 +1831,31 @@
 
       el.innerHTML = stockScans.map((item, idx) => {
         const ok = item.status.startsWith('OK');
+        const master = getStockEntry(item.isbn);
+        const sheetQty = item.sheetStock !== undefined ? item.sheetStock : master.sheetQty;
+        const manualQty = (item.manualStock !== undefined && item.manualStock !== '')
+          ? item.manualStock
+          : (master.manualQty !== null ? master.manualQty : '-');
+        const loc = item.location || master.location || '-';
+
         return `
-          <div class="flex items-center justify-between px-3 py-2 rounded-lg border ${ok ? 'bg-slate-900 border-slate-800' : 'bg-rose-950/40 border-rose-800'}">
-            <div>
-              <span class="font-mono font-bold text-white">${item.isbn}</span>
-              <span class="text-slate-400 ml-2">Stock: <strong class="${ok ? 'text-emerald-400' : 'text-rose-400'}">${item.stock}</strong></span>
+          <div class="p-2.5 rounded-xl border ${ok ? 'bg-slate-900 border-slate-800' : 'bg-rose-950/40 border-rose-800'} flex items-center justify-between gap-2 flex-wrap">
+            <div class="space-y-0.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-mono font-bold text-white">${item.isbn}</span>
+                <span class="font-bold text-[11px] ${ok ? 'text-emerald-400' : 'text-rose-400'}">${item.status}</span>
+              </div>
+              <div class="text-[11px] text-slate-400 font-mono">
+                Sheet: <strong class="text-slate-200">${sheetQty}</strong> •
+                Manual: <strong class="${manualQty !== '-' ? 'text-amber-300' : 'text-slate-500'}">${manualQty}</strong> •
+                Loc: <strong class="text-sky-300">${loc}</strong>
+              </div>
             </div>
-            <div class="flex items-center gap-2">
-              <span class="font-bold ${ok ? 'text-emerald-400' : 'text-rose-400'}">${item.status}</span>
-              <span class="text-slate-500 font-mono">${item.time}</span>
+            <div class="flex items-center gap-1.5">
+              <button onclick="openEditModal('${item.isbn}')" class="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold text-[11px]">
+                ✏️ Edit
+              </button>
+              <span class="text-slate-500 font-mono text-[11px]">${item.time}</span>
               <button onclick="removeStockScan(${idx})" class="text-slate-400 hover:text-rose-400 font-bold px-1">&times;</button>
             </div>
           </div>
@@ -1051,17 +1883,72 @@
       const okList = stockScans.filter(x => x.status.startsWith('OK')).map(x => x.isbn);
       if (!okList.length) return alert('Koi OK ISBN nahi hai.');
       navigator.clipboard.writeText(okList.join('\n'));
+      alert(`${okList.length} OK ISBNs clipboard me copy ho gaye!`);
     }
 
+    // SEPARATE COLUMNS IN EXCEL EXPORT: Sheet Stock vs Manual Updated Stock
     function exportStockExcel() {
-      if (!stockScans.length) return alert('Export karne ke liye stock scan data nahi hai.');
+      if (!stockScans.length && !Object.keys(stockMaster).length) {
+        return alert('Export karne ke liye koi stock ya scan data nahi hai.');
+      }
+
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(stockScans), 'Warehouse_Scan');
-      XLSX.writeFile(wb, `Packing_Scan_${new Date().toISOString().slice(0, 10)}.xlsx`);
+
+      // Sheet 1: Scanned & Manually Updated Packing Report
+      if (stockScans.length) {
+        const scanRows = stockScans.map(item => {
+          const master = getStockEntry(item.isbn);
+          const sheetStock = item.sheetStock !== undefined ? item.sheetStock : master.sheetQty;
+          const manualStock = (item.manualStock !== undefined && item.manualStock !== '')
+            ? Number(item.manualStock)
+            : (master.manualQty !== null ? master.manualQty : '');
+          const finalStock = manualStock !== '' ? manualStock : sheetStock;
+
+          return {
+            'ISBN': item.isbn,
+            'Sheet Stock': sheetStock,
+            'Manual Updated Stock': manualStock,
+            'Final Effective Stock': finalStock,
+            'Warehouse Location': item.location || master.location || '',
+            'Packing Status': item.status,
+            'Remark': master.remark || '',
+            'Updated By': item.updatedBy || master.updatedBy || '',
+            'Scan Time': item.time
+          };
+        });
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(scanRows), 'ISBN_Packing_Report');
+      }
+
+      // Sheet 2: Full Stock Master Comparison (Sheet vs Manual)
+      const masterKeys = Object.keys(stockMaster);
+      if (masterKeys.length) {
+        const masterRows = masterKeys.map(isbn => {
+          const m = getStockEntry(isbn);
+          return {
+            'ISBN': isbn,
+            'Sheet Stock': m.sheetQty,
+            'Manual Updated Stock': m.manualQty !== null ? m.manualQty : '',
+            'Final Effective Stock': getEffectiveQty(m),
+            'Warehouse Location': m.location || '',
+            'Remark': m.remark || '',
+            'Updated By': m.updatedBy || 'Stock Sheet'
+          };
+        });
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(masterRows), 'Updated_Stock_Master');
+      }
+
+      XLSX.writeFile(wb, `ISBN_Packing_Stock_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
+    function exportAuditExcel() {
+      if (!auditLogs.length) return alert('Export karne ke liye koi audit log nahi hai.');
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(auditLogs), 'Manual_Edit_Logs');
+      XLSX.writeFile(wb, `Warehouse_Audit_Logs_${new Date().toISOString().slice(0, 10)}.xlsx`);
     }
 
     // =========================================================
-    // PAGE 2: BOX QC LOGIC (COL E LABEL ISBN/FNSKU + COL Z CHECK)
+    // PAGE 2: BOX QC LOGIC
     // =========================================================
     function handleSheetUpload(e) {
       const file = e.target.files[0];
@@ -1276,6 +2163,7 @@
       drafts[activeSeries].unshift({
         isbn: code,
         matched,
+        scannedBy: currentUser ? currentUser.name : 'Operator',
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       });
       localStorage.setItem(STORAGE.DRAFTS, JSON.stringify(drafts));
@@ -1371,6 +2259,7 @@
         boxNo: box.boxNo,
         date: box.date,
         packer: box.packer,
+        qcVerifiedBy: currentUser ? currentUser.name : 'Operator',
         location: box.location,
         weight: box.weight,
         title: box.title,
@@ -1412,7 +2301,7 @@
                 <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isOk ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${item.status}</span>
               </div>
               <div class="text-slate-400 font-mono text-[11px] mt-0.5">
-                ISBN/FNSKU: ${item.expectedIsbn || '-'} • Qty: ${item.scannedQty}/${item.caseQty} • Wt: ${item.weight}
+                ISBN/FNSKU: ${item.expectedIsbn || '-'} • Qty: ${item.scannedQty}/${item.caseQty} • By: ${item.qcVerifiedBy || '-'}
               </div>
             </div>
             <button onclick="selectChip('${item.series}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold">
@@ -1433,6 +2322,7 @@
         'BOX NO': item.boxNo,
         'Col Z Check': boxesMap[item.series]?.isCheckBox ? 'Check' : (boxesMap[item.series]?.colZStatus || 'Blank'),
         'Packer': item.packer,
+        'QC Verified By': item.qcVerifiedBy || '',
         'Location': item.location,
         'Weight of Box': item.weight,
         'Title': item.title,
@@ -1452,7 +2342,7 @@
     }
 
     // =========================================================
-    // PAGE 3: COL Z "CHECK" BOXES (BOX NO + OK / PENDING)
+    // PAGE 3: COL Z "CHECK" BOXES
     // =========================================================
     function getCheckBoxesData() {
       return Object.values(boxesMap)
