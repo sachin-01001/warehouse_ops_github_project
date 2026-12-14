@@ -1,34 +1,215 @@
 {
   "room": "DEFAULT",
   "updatedAt": "2026-12-13T07:21:26.781Z",
+  "authUsers": {
+    "admin": {
+      "username": "admin",
+      "name": "Sachin (Admin)",
+      "role": "ADMIN",
+      "passHash": "240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9",
+      "active": true,
+      "createdAt": "2026-12-14"
+    },
+    "packer1": {
+      "username": "packer1",
+      "name": "Packer 01",
+      "role": "PACKER",
+      "passHash": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+      "active": true,
+      "createdAt": "2026-12-14"
+    }
+  },
+  "auditLogs": [],
   "stockMaster": {
-    "9788169460972": 1,
-    "9788169024532": 2,
-    "9781398565500": 3,
-    "9781398537866": 4,
-    "9789359549156": 5,
-    "9781861979988": 6,
-    "9781398527553": 7,
-    "9781471167522": 8,
-    "9781788166331": 9,
-    "9788169460057": 10,
-    "9788169024198": 11,
-    "9788169024785": 12,
-    "9781471167515": 13,
-    "9788169460637": 14,
-    "9788169512176": 15,
-    "9781398710733": 16,
-    "9789363122642": 17,
-    "9789352751495": 18,
-    "9788169460293": 19,
-    "9788169024129": 20,
-    "9781409197744": 21,
-    "9789352750016": 22,
-    "9789352750856": 23,
-    "9789352758203": 24,
-    "9780194905947": 25,
-    "9780063352698": 26,
-    "9781788161565": 27
+    "9788169460972": {
+      "sheetQty": 1,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9788169024532": {
+      "sheetQty": 2,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9781398565500": {
+      "sheetQty": 3,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9781398537866": {
+      "sheetQty": 4,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9789359549156": {
+      "sheetQty": 5,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9781861979988": {
+      "sheetQty": 6,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9781398527553": {
+      "sheetQty": 7,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9781471167522": {
+      "sheetQty": 8,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9781788166331": {
+      "sheetQty": 9,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9788169460057": {
+      "sheetQty": 10,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9788169024198": {
+      "sheetQty": 11,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9788169024785": {
+      "sheetQty": 12,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9781471167515": {
+      "sheetQty": 13,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9788169460637": {
+      "sheetQty": 14,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9788169512176": {
+      "sheetQty": 15,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9781398710733": {
+      "sheetQty": 16,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9789363122642": {
+      "sheetQty": 17,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9789352751495": {
+      "sheetQty": 18,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9788169460293": {
+      "sheetQty": 19,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9788169024129": {
+      "sheetQty": 20,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9781409197744": {
+      "sheetQty": 21,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9789352750016": {
+      "sheetQty": 22,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9789352750856": {
+      "sheetQty": 23,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9789352758203": {
+      "sheetQty": 24,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9780194905947": {
+      "sheetQty": 25,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9780063352698": {
+      "sheetQty": 26,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    },
+    "9781788161565": {
+      "sheetQty": 27,
+      "manualQty": null,
+      "location": "",
+      "updatedBy": "Stock Sheet",
+      "updatedAt": ""
+    }
   },
   "stockFile": "Stock.xlsx",
   "stockScans": [],
