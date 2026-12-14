@@ -235,12 +235,14 @@
           <div id="stock-reader" class="w-full"></div>
         </div>
 
+        <div id="stockScanNotice" class="hidden text-[11px] font-semibold px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-700/60 text-amber-300"></div>
+
         <form onsubmit="handleStockManual(event)" class="flex gap-2">
           <input
             type="text"
             id="stockManualInput"
             inputmode="numeric"
-            placeholder="Scan or type ISBN..."
+            placeholder="Scan or type ISBN (10 or 13 digits)..."
             class="flex-1 inp-box px-3.5 py-2.5 text-sm font-mono placeholder-slate-500"
           />
           <button type="submit" class="btn-blue px-4 py-2.5 rounded-lg text-xs font-extrabold text-white">
@@ -248,7 +250,7 @@
           </button>
         </form>
 
-        <!-- Latest Scan Result Card with Instant Manual Edit Button -->
+        <!-- Latest Scan Result Card with Instant Manual Edit & Delete Button -->
         <div id="stockResultBox" class="hidden rounded-xl p-3.5 border space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <div>
@@ -261,11 +263,16 @@
               <div id="stockResultQty" class="text-2xl font-extrabold font-mono"></div>
             </div>
           </div>
-          <div class="flex items-center justify-between pt-2 border-t border-white/10">
-            <span class="text-[11px] text-slate-300">Warehouse me stock mila? Qty ya Location edit karein:</span>
-            <button id="resultEditBtn" onclick="" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-xs font-extrabold text-amber-300">
-              ✏️ Edit Qty / Location
-            </button>
+          <div class="flex items-center justify-between gap-2 pt-2 border-t border-white/10 flex-wrap">
+            <span class="text-[11px] text-slate-300">Galat scan ya stock update?</span>
+            <div class="flex items-center gap-1.5">
+              <button id="resultDeleteBtn" onclick="" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-xs font-extrabold text-rose-300">
+                🗑️ Delete Scan
+              </button>
+              <button id="resultEditBtn" onclick="" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-xs font-extrabold text-amber-300">
+                ✏️ Edit Qty / Location
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -288,6 +295,16 @@
             ✏️ Edit ISBN
           </button>
         </div>
+      </div>
+
+      <!-- Undo Banner when a scanned ISBN is deleted -->
+      <div id="stockUndoBanner" class="hidden ui-card p-2.5 border-amber-500/40 flex items-center justify-between gap-2 text-xs">
+        <span class="text-amber-200">
+          Deleted scan: <strong id="undoDeletedIsbnText" class="font-mono text-white"></strong>
+        </span>
+        <button onclick="undoLastStockDelete()" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-extrabold">
+          ↩ Undo
+        </button>
       </div>
 
       <!-- Scanned History List -->
@@ -422,6 +439,8 @@
           <div id="qcCamBox" class="hidden rounded-xl overflow-hidden bg-black border border-slate-800">
             <div id="qc-reader" class="w-full"></div>
           </div>
+
+          <div id="qcScanNotice" class="hidden text-[11px] font-semibold px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-700/60 text-amber-300"></div>
 
           <form onsubmit="handleScanSubmit(event)" class="flex gap-2">
             <input
@@ -752,8 +771,6 @@
       SETTINGS: 'wh_gh_settings_v1'
     };
 
-    // Default Admin & Packer (SHA-256 hashed passwords)
-    // admin / admin123 | packer1 / 123456
     const SEED_USERS = {
       admin: {
         username: 'admin',
@@ -781,6 +798,9 @@
     let stockMaster = {};
     let stockFile = 'No stock file';
     let stockScans = [];
+    let lastDeletedStockScan = null;
+    let stockNoticeTimer = null;
+    let qcNoticeTimer = null;
 
     let boxesMap = {};
     let fileName = 'No file uploaded';
@@ -806,6 +826,9 @@
     let cooldownInterval = null;
     let editingIsbn = null;
 
+    // Multi-frame confirmation state to prevent half/partial camera reads
+    const pendingFrameReads = {};
+
     // Auto-Sync state variables
     let autoPushTimer = null;
     let autoPullInterval = null;
@@ -822,11 +845,116 @@
     }
 
     // =========================================================
+    // STRICT ISBN & BARCODE VALIDATION (BLOCKS HALF / PARTIAL SCANS)
+    // =========================================================
+    function normalizeCode(v) {
+      if (v === null || v === undefined) return '';
+      if (typeof v === 'number' && Number.isFinite(v)) return String(Math.round(v)).trim().toUpperCase();
+      return String(v).trim().toUpperCase().replace(/[^0-9A-Z_-]/g, '');
+    }
+
+    function isValidISBN13(digitsOnly) {
+      if (!/^\d{13}$/.test(digitsOnly)) return false;
+      if (!digitsOnly.startsWith('978') && !digitsOnly.startsWith('979')) return false;
+      let sum = 0;
+      for (let i = 0; i < 12; i++) {
+        sum += parseInt(digitsOnly[i], 10) * (i % 2 === 0 ? 1 : 3);
+      }
+      const checkDigit = (10 - (sum % 10)) % 10;
+      return checkDigit === parseInt(digitsOnly[12], 10);
+    }
+
+    function isValidISBN10(clean10) {
+      if (!/^[\dX]{10}$/.test(clean10)) return false;
+      let sum = 0;
+      for (let i = 0; i < 9; i++) {
+        if (!/\d/.test(clean10[i])) return false;
+        sum += parseInt(clean10[i], 10) * (10 - i);
+      }
+      const lastVal = clean10[9] === 'X' ? 10 : parseInt(clean10[9], 10);
+      sum += lastVal;
+      return sum % 11 === 0;
+    }
+
+    function parseStrictIsbn(raw) {
+      const code = normalizeCode(raw);
+      if (!code) return { valid: false, code: '', reason: 'Empty code' };
+
+      const digitsAndX = code.replace(/[^0-9X]/g, '');
+      const digitsOnly = code.replace(/[^0-9]/g, '');
+
+      if (/^\d+$/.test(code) && code.length < 10) {
+        return { valid: false, code, reason: `Aadha/short number (${code.length} digits) reject kiya gaya` };
+      }
+
+      if (digitsOnly.length === 13) {
+        if (isValidISBN13(digitsOnly)) {
+          return { valid: true, code: digitsOnly, format: 'ISBN-13' };
+        }
+        return { valid: false, code: digitsOnly, reason: `ISBN-13 checksum/prefix invalid (${digitsOnly})` };
+      }
+
+      if (digitsAndX.length === 10 && /^[0-9]{9}[0-9X]$/.test(digitsAndX)) {
+        if (isValidISBN10(digitsAndX)) {
+          return { valid: true, code: digitsAndX, format: 'ISBN-10' };
+        }
+        return { valid: false, code: digitsAndX, reason: `ISBN-10 checksum invalid (${digitsAndX})` };
+      }
+
+      return { valid: false, code, reason: `Valid 10 ya 13 digit ISBN nahi hai (${code})` };
+    }
+
+    function parseQcLabelCode(raw) {
+      const code = normalizeCode(raw);
+      if (!code) return { valid: false, code: '', reason: 'Empty scan' };
+      if (/^\d+$/.test(code) && code.length < 10) {
+        return { valid: false, code, reason: `Aadha number (${code.length} digits) ignore kiya gaya` };
+      }
+      if (code.length < 6) {
+        return { valid: false, code, reason: `Too short code (${code}) ignore kiya gaya` };
+      }
+      return { valid: true, code };
+    }
+
+    function confirmStableCameraRead(channelKey, code, requiredFrames = 2) {
+      const prev = pendingFrameReads[channelKey] || { code: '', count: 0, at: 0 };
+      const now = Date.now();
+      if (prev.code === code && (now - prev.at) < 2500) {
+        prev.count += 1;
+        prev.at = now;
+      } else {
+        prev.code = code;
+        prev.count = 1;
+        prev.at = now;
+      }
+      pendingFrameReads[channelKey] = prev;
+
+      if (prev.count >= requiredFrames) {
+        pendingFrameReads[channelKey] = { code: '', count: 0, at: 0 };
+        return true;
+      }
+      return false;
+    }
+
+    function showScanNotice(target, message) {
+      const elId = target === 'stock' ? 'stockScanNotice' : 'qcScanNotice';
+      const el = document.getElementById(elId);
+      if (!el) return;
+      el.textContent = `⚠️ ${message}`;
+      el.classList.remove('hidden');
+      if (target === 'stock' && stockNoticeTimer) clearTimeout(stockNoticeTimer);
+      if (target === 'qc' && qcNoticeTimer) clearTimeout(qcNoticeTimer);
+      const t = setTimeout(() => el.classList.add('hidden'), 2600);
+      if (target === 'stock') stockNoticeTimer = t;
+      else qcNoticeTimer = t;
+    }
+
+    // =========================================================
     // AUTO-DETECT GITHUB REPO FROM GITHUB PAGES URL
     // =========================================================
     function detectRepoFromLocation() {
       try {
-        const host = window.location.hostname; // e.g. sachin-01001.github.io
+        const host = window.location.hostname;
         const pathParts = window.location.pathname.split('/').filter(Boolean);
         if (host.endsWith('.github.io') && pathParts.length > 0) {
           const owner = host.replace('.github.io', '');
@@ -869,7 +997,6 @@
       const u = document.getElementById('loginUser').value.trim().toLowerCase();
       const p = document.getElementById('loginPass').value;
 
-      // Try silent pull before validating so newly created Packer IDs on another device work immediately!
       if (settings.ghRepo) {
         await pullFromCloud(true);
       }
@@ -908,7 +1035,6 @@
         ? 'px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30'
         : 'px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
 
-      // Role-Based UI Permissions
       const navGrid = document.getElementById('navTabsGrid');
       const tab4 = document.getElementById('tab4');
       const adminStockCtrl = document.getElementById('adminStockControls');
@@ -955,7 +1081,6 @@
         settings = { ...settings, ...savedSet };
       } catch (e) {}
 
-      // Auto-fill repo if hosted on github.io and not yet set
       if (!settings.ghRepo) {
         const autoRepo = detectRepoFromLocation();
         if (autoRepo) {
@@ -980,14 +1105,12 @@
       updateSyncStatusLabel();
       loadAuthUsers();
 
-      // Check existing session
       try {
         const sess = JSON.parse(sessionStorage.getItem(STORAGE.SESSION) || 'null');
         if (sess && authUsers[sess.username] && authUsers[sess.username].active !== false) {
           currentUser = sess;
           unlockAppForUser(currentUser);
         } else if (settings.ghRepo) {
-          // Pre-fetch latest users & state silently on login screen
           await pullFromCloud(true);
         }
       } catch (e) {}
@@ -1032,15 +1155,13 @@
     }
 
     // =========================================================
-    // AUTOMATIC BACKGROUND CLOUD SYNC (NO MANUAL PUSH/PULL)
+    // AUTOMATIC BACKGROUND CLOUD SYNC
     // =========================================================
     function startAutoSyncEngine() {
       if (autoPullInterval) clearInterval(autoPullInterval);
-      // Initial auto-pull on login
       if (settings.autoSync && settings.ghRepo) {
         pullFromCloud(true);
       }
-      // Poll every 12 seconds for updates from other devices (Phone <-> PC)
       autoPullInterval = setInterval(() => {
         if (settings.autoSync && settings.ghRepo && !isSyncingNow && !autoPushTimer) {
           pullFromCloud(true);
@@ -1261,7 +1382,6 @@
 
       isSyncingNow = true;
       try {
-        // Use GitHub Contents API with cache-buster when token exists, or raw GitHub URL for public repos
         let decoded = null;
         if (token) {
           const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json?ref=${encodeURIComponent(branch)}&_t=${Date.now()}`;
@@ -1396,7 +1516,7 @@
       const logsEl = document.getElementById('auditLogsContainer');
       if (logsEl) {
         if (!auditLogs.length) {
-          logsEl.innerHTML = `<div class="text-slate-500 py-3 text-center">Abhi koi manual stock/location edit nahi hua hai.</div>`;
+          logsEl.innerHTML = `<div class="text-slate-500 py-3 text-center">Abhi koi manual edit log nahi hai.</div>`;
         } else {
           logsEl.innerHTML = auditLogs.map(log => `
             <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
@@ -1545,9 +1665,7 @@
     }
 
     function cleanVal(v) {
-      if (v === null || v === undefined) return '';
-      if (typeof v === 'number' && Number.isFinite(v)) return String(Math.round(v)).trim().toUpperCase();
-      return String(v).trim().toUpperCase().replace(/[^0-9A-Z_-]/g, '');
+      return normalizeCode(v);
     }
 
     function formatDate(v) {
@@ -1599,7 +1717,7 @@
     }
 
     // =========================================================
-    // PAGE 1: STOCK SCAN + MANUAL QTY/LOCATION EDIT + EXPORT
+    // PAGE 1: STOCK SCAN + DELETE/UNDO + MANUAL EDIT + EXPORT
     // =========================================================
     function handleStockUpload(e) {
       const file = e.target.files[0];
@@ -1618,7 +1736,7 @@
 
           nextMap[isbn] = {
             sheetQty: isNaN(qty) ? 0 : qty,
-            manualQty: prev.manualQty, // Preserve existing manual override if re-uploading sheet
+            manualQty: prev.manualQty,
             location: loc || prev.location || '',
             remark: prev.remark || '',
             updatedBy: prev.manualQty !== null ? prev.updatedBy : 'Stock Sheet'
@@ -1654,14 +1772,28 @@
       e.preventDefault();
       const inp = document.getElementById('stockManualInput');
       if (!inp.value.trim()) return;
-      checkStockIsbn(inp.value);
+      checkStockIsbn(inp.value, { fromCamera: false });
       inp.value = '';
       inp.focus();
     }
 
-    function checkStockIsbn(raw) {
-      const isbn = cleanVal(raw);
-      if (!isbn) return;
+    function checkStockIsbn(raw, opts = { fromCamera: false }) {
+      const parsed = parseStrictIsbn(raw);
+      if (!parsed.valid) {
+        showScanNotice('stock', parsed.reason);
+        if (!opts.fromCamera) {
+          triggerScanFeedback(false, 'Invalid ISBN');
+        }
+        return;
+      }
+
+      const isbn = parsed.code;
+
+      if (opts.fromCamera) {
+        const stable = confirmStableCameraRead('stock_cam', isbn, 2);
+        if (!stable) return;
+      }
+
       if (!canAcceptScan(`ST:${isbn}`)) return;
 
       const entry = getStockEntry(isbn);
@@ -1694,8 +1826,14 @@
         `Sheet: ${entry.sheetQty} | Manual: ${hasManual ? entry.manualQty : '-'} | Loc: ${entry.location || '-'}`;
       document.getElementById('stockResultQty').textContent = effectiveQty;
       document.getElementById('resultEditBtn').setAttribute('onclick', `openEditModal('${isbn}')`);
+      document.getElementById('resultDeleteBtn').setAttribute('onclick', `deleteLatestScanByIsbn('${isbn}')`);
+
+      if (stockScans.some(x => x.isbn === isbn)) {
+        showScanNotice('stock', `ISBN ${isbn} pehle bhi scan ho chuka hai`);
+      }
 
       stockScans.unshift({
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         isbn,
         sheetStock: entry.sheetQty,
         manualStock: hasManual ? entry.manualQty : '',
@@ -1710,7 +1848,15 @@
       notifyLocalPeers();
     }
 
-    // Open Manual Edit Modal from Result Card, Scan List, or Direct Search
+    function deleteLatestScanByIsbn(isbn) {
+      const idx = stockScans.findIndex(item => item.isbn === isbn);
+      if (idx === -1) return;
+      removeStockScan(idx);
+      if (document.getElementById('stockResultIsbn').textContent === isbn) {
+        document.getElementById('stockResultBox').classList.add('hidden');
+      }
+    }
+
     function openDirectIsbnEditor() {
       const inp = document.getElementById('directEditSearchInput');
       const isbn = cleanVal(inp.value);
@@ -1756,7 +1902,6 @@
 
       const newStatus = safeManual > 0 ? 'OK - MANUAL OVERRIDE' : 'REJECT (0 MANUAL)';
 
-      // Update any existing scans for this ISBN, or insert if not scanned yet
       let foundInScans = false;
       stockScans = stockScans.map(s => {
         if (s.isbn !== editingIsbn) return s;
@@ -1774,6 +1919,7 @@
 
       if (!foundInScans) {
         stockScans.unshift({
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           isbn: editingIsbn,
           sheetStock: prev.sheetQty,
           manualStock: safeManual,
@@ -1785,7 +1931,6 @@
         });
       }
 
-      // Record in Audit Logs for Admin
       auditLogs.unshift({
         isbn: editingIsbn,
         sheetQty: prev.sheetQty,
@@ -1800,7 +1945,6 @@
       localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
       localStorage.setItem(STORAGE.AUDIT_LOGS, JSON.stringify(auditLogs));
 
-      // Update result banner if showing same ISBN
       if (document.getElementById('stockResultIsbn').textContent === editingIsbn) {
         document.getElementById('stockResultQty').textContent = safeManual;
         document.getElementById('stockResultMeta').textContent =
@@ -1856,7 +2000,9 @@
                 ✏️ Edit
               </button>
               <span class="text-slate-500 font-mono text-[11px]">${item.time}</span>
-              <button onclick="removeStockScan(${idx})" class="text-slate-400 hover:text-rose-400 font-bold px-1">&times;</button>
+              <button onclick="removeStockScan(${idx})" title="Delete this wrong ISBN scan" class="px-2 py-1 rounded bg-rose-950/80 hover:bg-rose-900 border border-rose-800/70 text-rose-300 font-bold text-[11px]">
+                🗑️ Delete
+              </button>
             </div>
           </div>
         `;
@@ -1864,8 +2010,30 @@
     }
 
     function removeStockScan(idx) {
+      const removed = stockScans[idx];
+      if (!removed) return;
+      lastDeletedStockScan = { item: removed, index: idx };
       stockScans.splice(idx, 1);
       localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
+
+      const undoBanner = document.getElementById('stockUndoBanner');
+      const undoText = document.getElementById('undoDeletedIsbnText');
+      if (undoBanner && undoText) {
+        undoText.textContent = removed.isbn;
+        undoBanner.classList.remove('hidden');
+      }
+
+      renderStockScans();
+      notifyLocalPeers();
+    }
+
+    function undoLastStockDelete() {
+      if (!lastDeletedStockScan) return;
+      const insertAt = Math.min(lastDeletedStockScan.index, stockScans.length);
+      stockScans.splice(insertAt, 0, lastDeletedStockScan.item);
+      lastDeletedStockScan = null;
+      localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
+      document.getElementById('stockUndoBanner').classList.add('hidden');
       renderStockScans();
       notifyLocalPeers();
     }
@@ -1873,6 +2041,8 @@
     function clearStockScans() {
       if (!stockScans.length || !confirm('Stock scan list clear karein?')) return;
       stockScans = [];
+      lastDeletedStockScan = null;
+      document.getElementById('stockUndoBanner').classList.add('hidden');
       localStorage.setItem(STORAGE.STOCK_SCANS, '[]');
       document.getElementById('stockResultBox').classList.add('hidden');
       renderStockScans();
@@ -1886,7 +2056,6 @@
       alert(`${okList.length} OK ISBNs clipboard me copy ho gaye!`);
     }
 
-    // SEPARATE COLUMNS IN EXCEL EXPORT: Sheet Stock vs Manual Updated Stock
     function exportStockExcel() {
       if (!stockScans.length && !Object.keys(stockMaster).length) {
         return alert('Export karne ke liye koi stock ya scan data nahi hai.');
@@ -1894,7 +2063,6 @@
 
       const wb = XLSX.utils.book_new();
 
-      // Sheet 1: Scanned & Manually Updated Packing Report
       if (stockScans.length) {
         const scanRows = stockScans.map(item => {
           const master = getStockEntry(item.isbn);
@@ -1919,7 +2087,6 @@
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(scanRows), 'ISBN_Packing_Report');
       }
 
-      // Sheet 2: Full Stock Master Comparison (Sheet vs Manual)
       const masterKeys = Object.keys(stockMaster);
       if (masterKeys.length) {
         const masterRows = masterKeys.map(isbn => {
@@ -2143,15 +2310,26 @@
       e.preventDefault();
       const inp = document.getElementById('scanIsbnInput');
       if (!inp.value.trim()) return;
-      addScan(inp.value);
+      addScan(inp.value, { fromCamera: false });
       inp.value = '';
       inp.focus();
     }
 
-    function addScan(rawCode) {
+    function addScan(rawCode, opts = { fromCamera: false }) {
       if (!activeSeries || !boxesMap[activeSeries]) return;
-      const code = cleanVal(rawCode);
-      if (!code) return;
+      const parsed = parseQcLabelCode(rawCode);
+      if (!parsed.valid) {
+        showScanNotice('qc', parsed.reason);
+        if (!opts.fromCamera) triggerScanFeedback(false, 'Partial scan');
+        return;
+      }
+
+      const code = parsed.code;
+
+      if (opts.fromCamera) {
+        const stable = confirmStableCameraRead('qc_cam', code, 2);
+        if (!stable) return;
+      }
 
       if (!canAcceptScan(`QC:${activeSeries}:${code}`)) return;
 
@@ -2220,7 +2398,9 @@
           </div>
           <div class="flex items-center gap-2">
             <span class="text-slate-400 font-mono">${item.time}</span>
-            <button onclick="removeScan(${idx})" class="text-slate-400 hover:text-rose-400 font-bold px-1">&times;</button>
+            <button onclick="removeScan(${idx})" title="Delete wrong scan" class="px-2 py-0.5 rounded bg-rose-950/80 hover:bg-rose-900 border border-rose-800/70 text-rose-300 font-bold text-[11px]">
+              🗑️ Delete
+            </button>
           </div>
         </div>
       `).join('');
@@ -2436,7 +2616,7 @@
     }
 
     // =========================================================
-    // SHARED CAMERA SCANNER
+    // SHARED CAMERA SCANNER (BARCODE FORMATS + WIDE VIEWFINDER)
     // =========================================================
     async function stopCam() {
       if (activeQr) {
@@ -2447,6 +2627,8 @@
       }
       activeQr = null;
       activeCamMode = null;
+      pendingFrameReads.stock_cam = { code: '', count: 0, at: 0 };
+      pendingFrameReads.qc_cam = { code: '', count: 0, at: 0 };
 
       ['stock', 'qc'].forEach(m => {
         const box = document.getElementById(`${m}CamBox`);
@@ -2469,17 +2651,31 @@
       btn.textContent = 'Stop Camera';
 
       const readerId = mode === 'stock' ? 'stock-reader' : 'qc-reader';
-      const scanner = new Html5Qrcode(readerId);
+      const formatsToSupport = [
+        Html5QrcodeSupportedFormats.EAN_13,
+        Html5QrcodeSupportedFormats.EAN_8,
+        Html5QrcodeSupportedFormats.UPC_A,
+        Html5QrcodeSupportedFormats.UPC_E,
+        Html5QrcodeSupportedFormats.CODE_128,
+        Html5QrcodeSupportedFormats.CODE_39,
+        Html5QrcodeSupportedFormats.CODABAR,
+        Html5QrcodeSupportedFormats.QR_CODE
+      ];
+
+      const scanner = new Html5Qrcode(readerId, {
+        formatsToSupport,
+        verbose: false
+      });
       activeQr = scanner;
       activeCamMode = mode;
 
       try {
         await scanner.start(
           { facingMode: 'environment' },
-          { fps: 12, qrbox: { width: 250, height: 100 } },
+          { fps: 15, qrbox: { width: 280, height: 110 } },
           (decoded) => {
-            if (mode === 'stock') checkStockIsbn(decoded);
-            else addScan(decoded);
+            if (mode === 'stock') checkStockIsbn(decoded, { fromCamera: true });
+            else addScan(decoded, { fromCamera: true });
           },
           () => {}
         );
