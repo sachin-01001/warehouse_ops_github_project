@@ -1,6 +1,6 @@
 {
   "room": "DEFAULT",
-  "updatedAt": "2026-12-14T16:14:01.094Z",
+  "updatedAt": "2026-12-14T17:16:41.868Z",
   "authUsers": {
     "admin": {
       "username": "admin",
@@ -484,105 +484,9 @@
       "savedAt": "14/12/2026, 21:43:58"
     }
   },
-  "activeSeries": "2U",
+  "activeSeries": "1U",
   "drafts": {
-    "1U": [
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:51:06"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:51:03"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:51:01"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:50:58"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:50:56"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:50:53"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:50:51"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:50:46"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:50:00"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:49:58"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:49:55"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:49:52"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:49:50"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:49:47"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:49:44"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:49:41"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:49:37"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:44:22"
-      },
-      {
-        "isbn": "9781647432232",
-        "matched": true,
-        "time": "12:43:08"
-      }
-    ],
+    "1U": [],
     "2U": [
       {
         "isbn": "9789386000644",
