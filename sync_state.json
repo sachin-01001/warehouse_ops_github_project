@@ -1,6 +1,6 @@
 {
   "room": "DEFAULT",
-  "updatedAt": "2026-12-14T16:04:14.701Z",
+  "updatedAt": "2026-12-14T16:04:18.341Z",
   "authUsers": {
     "admin": {
       "username": "admin",
@@ -222,26 +222,6 @@
       "status": "NOT IN SHEET (0)",
       "updatedBy": "Sachin (Admin)",
       "time": "21:11:11"
-    },
-    {
-      "isbn": "9781647432232",
-      "sheetStock": 0,
-      "manualStock": "",
-      "stock": 0,
-      "location": "",
-      "status": "NOT IN SHEET (0)",
-      "updatedBy": "Sachin (Admin)",
-      "time": "21:09:56"
-    },
-    {
-      "isbn": "4788344432232",
-      "sheetStock": 0,
-      "manualStock": "",
-      "stock": 0,
-      "location": "",
-      "status": "NOT IN SHEET (0)",
-      "updatedBy": "Sachin (Admin)",
-      "time": "21:09:16"
     }
   ],
   "boxesMap": {
