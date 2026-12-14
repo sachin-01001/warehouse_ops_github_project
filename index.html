@@ -678,28 +678,17 @@
 
       <div class="space-y-2.5 text-xs">
         <div class="p-2.5 rounded-lg bg-emerald-950/50 border border-emerald-800/60 text-emerald-200 text-[11px] leading-relaxed">
-          <strong>Zero Manual Push/Pull:</strong> Ek baar Repo aur Token save karne ke baad har change automatically GitHub par save hota hai aur har device par apne aap load hota hai.
+          <strong>Secure Sync:</strong> Google Apps Script (Web App URL + Secret Key) se bina GitHub token expire ki tension ke sync karein, ya GitHub fallback use karein.
         </div>
-
-        <label class="block text-slate-300 font-bold">GitHub Repository (owner/repo)</label>
-        <input
-          type="text"
-          id="ghRepoInput"
-          placeholder="e.g. sachin-01001/ISBN_For_Add_Packing2"
-          onchange="updateScanSettings()"
-          class="w-full inp-box px-3 py-2 text-xs font-mono"
-        />
 
         <div class="grid grid-cols-2 gap-2">
           <div>
-            <label class="block text-slate-300 font-bold">Branch</label>
-            <input
-              type="text"
-              id="ghBranchInput"
-              placeholder="main"
-              onchange="updateScanSettings()"
-              class="w-full inp-box px-3 py-2 text-xs font-mono"
-            />
+            <label class="block text-slate-300 font-bold">Sync Provider</label>
+            <select id="syncProviderSelect" onchange="updateScanSettings()" class="w-full mt-1 inp-box px-2.5 py-2 text-xs font-bold">
+              <option value="auto">Auto (Apps Script → GitHub)</option>
+              <option value="gas">Google Apps Script Only</option>
+              <option value="github">GitHub Repo Only</option>
+            </select>
           </div>
           <div>
             <label class="block text-slate-300 font-bold">Room Tag</label>
@@ -708,19 +697,68 @@
               id="syncRoomInput"
               placeholder="DEFAULT"
               onchange="updateScanSettings()"
-              class="w-full inp-box px-3 py-2 text-xs font-mono uppercase"
+              class="w-full mt-1 inp-box px-3 py-2 text-xs font-mono uppercase"
             />
           </div>
         </div>
 
-        <label class="block text-slate-300 font-bold">GitHub Fine-Grained Token (Contents: Read &amp; Write)</label>
-        <input
-          type="password"
-          id="ghTokenInput"
-          placeholder="github_pat_..."
-          onchange="updateScanSettings()"
-          class="w-full inp-box px-3 py-2 text-xs font-mono"
-        />
+        <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400">Google Apps Script (Recommended)</div>
+          <label class="block text-slate-300 font-bold">Web App URL (.../exec)</label>
+          <input
+            type="url"
+            id="gasUrlInput"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            onchange="updateScanSettings()"
+            class="w-full inp-box px-3 py-2 text-xs font-mono"
+          />
+          <label class="block text-slate-300 font-bold">Secret Key (Script Properties)</label>
+          <input
+            type="password"
+            id="gasKeyInput"
+            placeholder="Paste secret key from initAndShowSecret()"
+            onchange="updateScanSettings()"
+            class="w-full inp-box px-3 py-2 text-xs font-mono"
+          />
+        </div>
+
+        <details class="rounded-xl bg-slate-950/50 border border-slate-800/80 p-2.5">
+          <summary class="cursor-pointer text-[11px] font-bold text-slate-300 select-none">
+            GitHub Fallback Settings (Optional)
+          </summary>
+          <div class="space-y-2 pt-2.5">
+            <label class="block text-slate-300 font-bold">GitHub Repository (owner/repo)</label>
+            <input
+              type="text"
+              id="ghRepoInput"
+              placeholder="e.g. sachin-01001/ISBN_For_Add_Packing2"
+              onchange="updateScanSettings()"
+              class="w-full inp-box px-3 py-2 text-xs font-mono"
+            />
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-slate-300 font-bold">Branch</label>
+                <input
+                  type="text"
+                  id="ghBranchInput"
+                  placeholder="main"
+                  onchange="updateScanSettings()"
+                  class="w-full inp-box px-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label class="block text-slate-300 font-bold">GitHub Token</label>
+                <input
+                  type="password"
+                  id="ghTokenInput"
+                  placeholder="github_pat_..."
+                  onchange="updateScanSettings()"
+                  class="w-full inp-box px-3 py-2 text-xs font-mono"
+                />
+              </div>
+            </div>
+          </div>
+        </details>
 
         <div class="flex items-center justify-between pt-1">
           <span class="text-slate-300 font-bold">Automatic Background Sync</span>
@@ -819,6 +857,9 @@
     let drafts = {};
 
     let settings = {
+      syncProvider: 'auto',
+      gasUrl: '',
+      gasKey: '',
       ghRepo: '',
       ghBranch: 'main',
       ghToken: '',
@@ -1101,6 +1142,9 @@
         }
       }
 
+      document.getElementById('syncProviderSelect').value = settings.syncProvider || 'auto';
+      document.getElementById('gasUrlInput').value = settings.gasUrl || '';
+      document.getElementById('gasKeyInput').value = settings.gasKey || '';
       document.getElementById('ghRepoInput').value = settings.ghRepo || '';
       document.getElementById('ghBranchInput').value = settings.ghBranch || 'main';
       document.getElementById('ghTokenInput').value = settings.ghToken || '';
@@ -1110,7 +1154,9 @@
       document.getElementById('voiceToggle').checked = Boolean(settings.voice);
       document.getElementById('vibrateToggle').checked = Boolean(settings.vibrate);
 
-      if (settings.ghRepo) {
+      if (settings.gasUrl && settings.gasKey) {
+        document.getElementById('loginRepoBadge').textContent = 'Google Apps Script';
+      } else if (settings.ghRepo) {
         document.getElementById('loginRepoBadge').textContent = settings.ghRepo;
       }
 
@@ -1122,7 +1168,7 @@
         if (sess && authUsers[sess.username] && authUsers[sess.username].active !== false) {
           currentUser = sess;
           unlockAppForUser(currentUser);
-        } else if (settings.ghRepo) {
+        } else if (hasAnyCloudConfigured()) {
           await pullFromCloud(true);
         }
       } catch (e) {}
@@ -1167,22 +1213,44 @@
     }
 
     // =========================================================
-    // AUTOMATIC BACKGROUND CLOUD SYNC
+    // AUTOMATIC BACKGROUND CLOUD SYNC (APPS SCRIPT + GITHUB)
     // =========================================================
+    function hasGasConfigured() {
+      return Boolean((settings.gasUrl || '').trim() && (settings.gasKey || '').trim());
+    }
+
+    function hasGhPushConfigured() {
+      return Boolean((settings.ghRepo || '').trim() && (settings.ghToken || '').trim());
+    }
+
+    function hasAnyCloudConfigured() {
+      const p = settings.syncProvider || 'auto';
+      if (p === 'gas') return hasGasConfigured();
+      if (p === 'github') return Boolean((settings.ghRepo || '').trim());
+      return hasGasConfigured() || Boolean((settings.ghRepo || '').trim());
+    }
+
+    function canPushToAnyCloud() {
+      const p = settings.syncProvider || 'auto';
+      if (p === 'gas') return hasGasConfigured();
+      if (p === 'github') return hasGhPushConfigured();
+      return hasGasConfigured() || hasGhPushConfigured();
+    }
+
     function startAutoSyncEngine() {
       if (autoPullInterval) clearInterval(autoPullInterval);
-      if (settings.autoSync && settings.ghRepo) {
+      if (settings.autoSync && hasAnyCloudConfigured()) {
         pullFromCloud(true);
       }
       autoPullInterval = setInterval(() => {
-        if (settings.autoSync && settings.ghRepo && !isSyncingNow && !autoPushTimer) {
+        if (settings.autoSync && hasAnyCloudConfigured() && !isSyncingNow && !autoPushTimer) {
           pullFromCloud(true);
         }
       }, 12000);
     }
 
     function scheduleAutoPush() {
-      if (!settings.autoSync || !settings.ghRepo || !settings.ghToken) return;
+      if (!settings.autoSync || !canPushToAnyCloud()) return;
       clearTimeout(autoPushTimer);
       setSyncIndicator('Syncing...', 'bg-amber-400 animate-ping');
       autoPushTimer = setTimeout(async () => {
@@ -1192,9 +1260,9 @@
     }
 
     async function forceFullSyncNow() {
-      if (!settings.ghRepo) return alert('Pehle GitHub Repo configure karein.');
+      if (!hasAnyCloudConfigured()) return alert('Pehle Google Apps Script URL + Secret Key ya GitHub Repo configure karein.');
       await pullFromCloud(false);
-      if (settings.ghToken) await pushToCloud(false);
+      if (canPushToAnyCloud()) await pushToCloud(false);
     }
 
     function setSyncIndicator(label, dotCls) {
@@ -1205,6 +1273,9 @@
     }
 
     function updateScanSettings() {
+      settings.syncProvider = (document.getElementById('syncProviderSelect').value || 'auto');
+      settings.gasUrl = (document.getElementById('gasUrlInput').value || '').trim();
+      settings.gasKey = (document.getElementById('gasKeyInput').value || '').trim();
       settings.ghRepo = (document.getElementById('ghRepoInput').value || '').trim();
       settings.ghBranch = (document.getElementById('ghBranchInput').value || 'main').trim() || 'main';
       settings.ghToken = (document.getElementById('ghTokenInput').value || '').trim();
@@ -1214,6 +1285,18 @@
       settings.voice = document.getElementById('voiceToggle').checked;
       settings.vibrate = document.getElementById('vibrateToggle').checked;
       localStorage.setItem(STORAGE.SETTINGS, JSON.stringify(settings));
+
+      const repoBadge = document.getElementById('loginRepoBadge');
+      if (repoBadge) {
+        if (hasGasConfigured() && settings.syncProvider !== 'github') {
+          repoBadge.textContent = 'Google Apps Script';
+        } else if (settings.ghRepo) {
+          repoBadge.textContent = settings.ghRepo;
+        } else {
+          repoBadge.textContent = 'Not Configured';
+        }
+      }
+
       updateSyncStatusLabel();
       if (currentUser) startAutoSyncEngine();
     }
@@ -1221,14 +1304,20 @@
     function updateSyncStatusLabel() {
       const el = document.getElementById('syncStatusText');
       if (!el) return;
-      if (settings.ghRepo && settings.ghToken && settings.autoSync) {
-        el.textContent = 'Auto-Sync Live';
+      const p = settings.syncProvider || 'auto';
+      const gasReady = hasGasConfigured();
+      const ghPushReady = hasGhPushConfigured();
+      const ghReadReady = Boolean((settings.ghRepo || '').trim());
+
+      if ((p !== 'github' && gasReady && settings.autoSync) || (p !== 'gas' && ghPushReady && settings.autoSync)) {
+        const tag = (p !== 'github' && gasReady) ? 'GAS Auto-Sync Live' : 'Auto-Sync Live';
+        el.textContent = tag;
         el.className = 'text-emerald-300 font-semibold';
-        setSyncIndicator('Auto-Sync Live', 'bg-emerald-400');
-      } else if (settings.ghRepo) {
-        el.textContent = 'Read-Only Cloud';
+        setSyncIndicator(tag, 'bg-emerald-400');
+      } else if ((p !== 'github' && gasReady) || (p !== 'gas' && ghReadReady)) {
+        el.textContent = 'Cloud Connected';
         el.className = 'text-sky-300 font-semibold';
-        setSyncIndicator('Read-Only Cloud', 'bg-sky-400');
+        setSyncIndicator('Cloud Connected', 'bg-sky-400');
       } else {
         el.textContent = 'Local Only';
         el.className = 'text-amber-300 font-semibold';
@@ -1321,61 +1410,100 @@
       return new TextDecoder().decode(bytes);
     }
 
+    async function pushToGas(payload) {
+      const res = await fetch(settings.gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          key: settings.gasKey,
+          room: settings.room || 'DEFAULT',
+          updatedBy: currentUser ? `${currentUser.username} (${currentUser.role})` : 'system',
+          state: payload
+        })
+      });
+      if (!res.ok) throw new Error(`GAS HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error((data && data.error) || 'GAS rejected request');
+      return data;
+    }
+
+    async function pullFromGas() {
+      const sep = settings.gasUrl.includes('?') ? '&' : '?';
+      const url = `${settings.gasUrl}${sep}key=${encodeURIComponent(settings.gasKey)}&room=${encodeURIComponent(settings.room || 'DEFAULT')}&_t=${Date.now()}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`GAS HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error((data && data.error) || 'GAS rejected request');
+      return data.state || null;
+    }
+
     async function pushToCloud(silent = false) {
       if (!silent) updateScanSettings();
-      const repo = settings.ghRepo;
-      const branch = settings.ghBranch || 'main';
-      const token = settings.ghToken;
+      const provider = settings.syncProvider || 'auto';
+      const useGas = (provider !== 'github') && hasGasConfigured();
+      const useGh = (provider !== 'gas') && hasGhPushConfigured();
 
-      if (!repo || !token) {
-        if (!silent) alert('GitHub Repository (owner/repo) aur Token daalein.');
+      if (!useGas && !useGh) {
+        if (!silent) alert('Google Apps Script (URL + Secret Key) ya GitHub (Repo + Token) configure karein.');
         return;
       }
 
       isSyncingNow = true;
       try {
-        const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json`;
-        const headers = {
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'application/vnd.github+json',
-          'Content-Type': 'application/json'
-        };
+        const payload = buildSyncPayload();
+        let syncedVia = '';
 
-        let sha = undefined;
-        const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}&_t=${Date.now()}`, { headers });
-        if (getRes.ok) {
-          const existing = await getRes.json();
-          sha = existing.sha;
+        if (useGas) {
+          await pushToGas(payload);
+          syncedVia = 'Google Apps Script';
+        } else if (useGh) {
+          const repo = settings.ghRepo;
+          const branch = settings.ghBranch || 'main';
+          const token = settings.ghToken;
+          const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json`;
+          const headers = {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          };
+
+          let sha = undefined;
+          const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}&_t=${Date.now()}`, { headers });
+          if (getRes.ok) {
+            const existing = await getRes.json();
+            sha = existing.sha;
+          }
+
+          const jsonStr = JSON.stringify(payload, null, 2);
+          const putRes = await fetch(apiUrl, {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({
+              message: `Auto-sync by ${currentUser ? currentUser.username : 'system'} (${new Date().toISOString()})`,
+              content: toBase64Utf8(jsonStr),
+              branch,
+              ...(sha ? { sha } : {})
+            })
+          });
+
+          if (!putRes.ok) {
+            const errText = await putRes.text();
+            throw new Error(`HTTP ${putRes.status}: ${errText}`);
+          }
+          syncedVia = 'GitHub';
         }
 
-        const jsonStr = JSON.stringify(buildSyncPayload(), null, 2);
-        const putRes = await fetch(apiUrl, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({
-            message: `Auto-sync by ${currentUser ? currentUser.username : 'system'} (${new Date().toISOString()})`,
-            content: toBase64Utf8(jsonStr),
-            branch,
-            ...(sha ? { sha } : {})
-          })
-        });
-
-        if (!putRes.ok) {
-          const errText = await putRes.text();
-          throw new Error(`HTTP ${putRes.status}: ${errText}`);
-        }
-
-        setSyncIndicator('Auto-Sync Live', 'bg-emerald-400');
+        updateSyncStatusLabel();
         const lastTimeEl = document.getElementById('lastSyncTimeText');
         if (lastTimeEl) lastTimeEl.textContent = new Date().toLocaleTimeString();
 
         if (!silent) {
           speakAlert('Synced to cloud');
-          alert('Data cloud par save ho gaya!');
+          alert(`Data ${syncedVia} par save ho gaya!`);
         }
       } catch (err) {
         setSyncIndicator('Sync Error', 'bg-rose-500');
-        if (!silent) alert('GitHub Push error: ' + err.message);
+        if (!silent) alert('Cloud Push error: ' + err.message);
       } finally {
         isSyncingNow = false;
       }
@@ -1383,34 +1511,42 @@
 
     async function pullFromCloud(silent = false) {
       if (!silent) updateScanSettings();
-      const repo = settings.ghRepo;
-      const branch = settings.ghBranch || 'main';
-      const token = settings.ghToken;
+      const provider = settings.syncProvider || 'auto';
+      const useGas = (provider !== 'github') && hasGasConfigured();
+      const useGh = (provider !== 'gas') && Boolean((settings.ghRepo || '').trim());
 
-      if (!repo) {
-        if (!silent) alert('GitHub Repository (owner/repo) daalein.');
+      if (!useGas && !useGh) {
+        if (!silent) alert('Google Apps Script URL + Secret Key ya GitHub Repository daalein.');
         return;
       }
 
       isSyncingNow = true;
       try {
         let decoded = null;
-        if (token) {
-          const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json?ref=${encodeURIComponent(branch)}&_t=${Date.now()}`;
-          const res = await fetch(apiUrl, {
-            headers: {
-              'Accept': 'application/vnd.github+json',
-              'Authorization': `Bearer ${token}`
-            }
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const fileObj = await res.json();
-          decoded = JSON.parse(fromBase64Utf8(fileObj.content || ''));
-        } else {
-          const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/sync_state.json?_t=${Date.now()}`;
-          const res = await fetch(rawUrl);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          decoded = await res.json();
+
+        if (useGas) {
+          decoded = await pullFromGas();
+        } else if (useGh) {
+          const repo = settings.ghRepo;
+          const branch = settings.ghBranch || 'main';
+          const token = settings.ghToken;
+          if (token) {
+            const apiUrl = `https://api.github.com/repos/${repo}/contents/sync_state.json?ref=${encodeURIComponent(branch)}&_t=${Date.now()}`;
+            const res = await fetch(apiUrl, {
+              headers: {
+                'Accept': 'application/vnd.github+json',
+                'Authorization': `Bearer ${token}`
+              }
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const fileObj = await res.json();
+            decoded = JSON.parse(fromBase64Utf8(fileObj.content || ''));
+          } else {
+            const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/sync_state.json?_t=${Date.now()}`;
+            const res = await fetch(rawUrl);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            decoded = await res.json();
+          }
         }
 
         if (decoded && (!lastRemoteUpdatedAt || decoded.updatedAt !== lastRemoteUpdatedAt || !silent)) {
@@ -1423,7 +1559,7 @@
           alert('Latest data load ho gaya!');
         }
       } catch (err) {
-        if (!silent) alert('GitHub Pull error: ' + err.message);
+        if (!silent) alert('Cloud Pull error: ' + err.message);
       } finally {
         isSyncingNow = false;
       }
