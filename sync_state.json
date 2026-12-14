@@ -1,6 +1,6 @@
 {
   "room": "DEFAULT",
-  "updatedAt": "2026-12-14T16:05:05.646Z",
+  "updatedAt": "2026-12-14T16:06:43.660Z",
   "authUsers": {
     "admin": {
       "username": "admin",
@@ -15,7 +15,7 @@
       "name": "Packer 01",
       "role": "PACKER",
       "passHash": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
-      "active": true,
+      "active": false,
       "createdAt": "2026-12-14"
     }
   },
