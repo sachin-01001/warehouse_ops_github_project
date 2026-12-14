@@ -1,6 +1,6 @@
 {
   "room": "DEFAULT",
-  "updatedAt": "2026-12-14T16:11:39.733Z",
+  "updatedAt": "2026-12-14T16:12:42.706Z",
   "authUsers": {
     "admin": {
       "username": "admin",
@@ -351,7 +351,7 @@
       "savedAt": "13/12/2026, 12:51:21"
     }
   },
-  "activeSeries": "1U",
+  "activeSeries": "2U",
   "drafts": {
     "1U": [
       {
@@ -448,6 +448,14 @@
         "isbn": "9781647432232",
         "matched": true,
         "time": "12:43:08"
+      }
+    ],
+    "2U": [
+      {
+        "isbn": "9789386000644",
+        "matched": true,
+        "scannedBy": "Sachin (Admin)",
+        "time": "21:42:39"
       }
     ]
   }
