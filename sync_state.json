@@ -1,6 +1,6 @@
 {
   "room": "DEFAULT",
-  "updatedAt": "2026-12-14T16:13:48.774Z",
+  "updatedAt": "2026-12-14T16:14:01.094Z",
   "authUsers": {
     "admin": {
       "username": "admin",
@@ -349,6 +349,139 @@
         }
       ],
       "savedAt": "13/12/2026, 12:51:21"
+    },
+    "2U": {
+      "series": "2U",
+      "boxNo": "2U",
+      "date": "2026-02-17",
+      "packer": "Akash_Dinesh",
+      "qcVerifiedBy": "Sachin (Admin)",
+      "location": "WH-02",
+      "weight": "9",
+      "title": "English File: Upper Intermediate: Student'S Book With Online Practice",
+      "author": "-",
+      "expectedIsbn": "9789386000644",
+      "caseQty": 19,
+      "scannedQty": 19,
+      "status": "OK",
+      "qcState": "OK",
+      "scans": [
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:46"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:42"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:39"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:36"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:33"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:30"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:27"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:23"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:20"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:17"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:14"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:43:10"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:42:58"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:42:55"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:42:52"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:42:49"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:42:46"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:42:43"
+        },
+        {
+          "isbn": "9789386000644",
+          "matched": true,
+          "scannedBy": "Sachin (Admin)",
+          "time": "21:42:39"
+        }
+      ],
+      "savedAt": "14/12/2026, 21:43:58"
     }
   },
   "activeSeries": "2U",
