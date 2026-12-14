@@ -1,6 +1,6 @@
 {
   "room": "DEFAULT",
-  "updatedAt": "2026-12-14T16:04:59.172Z",
+  "updatedAt": "2026-12-14T16:05:05.646Z",
   "authUsers": {
     "admin": {
       "username": "admin",
@@ -213,17 +213,6 @@
   },
   "stockFile": "Stock.xlsx",
   "stockScans": [
-    {
-      "id": "1797264296451_nipu",
-      "isbn": "9781647432232",
-      "sheetStock": 0,
-      "manualStock": "",
-      "stock": 0,
-      "location": "",
-      "status": "NOT IN SHEET (0)",
-      "updatedBy": "Sachin (Admin)",
-      "time": "21:34:56"
-    },
     {
       "isbn": "9781647432232",
       "sheetStock": 0,
