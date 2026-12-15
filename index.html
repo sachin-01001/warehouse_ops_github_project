@@ -180,20 +180,28 @@
           </div>
         </div>
 
-        <!-- Dynamic Tabs (3 for Packer, 4 for Admin) -->
-        <div id="navTabsGrid" class="grid grid-cols-4 gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-slate-800">
-          <button onclick="switchPage(1)" id="tab1" class="py-2 px-1.5 rounded-lg text-xs font-bold btn-blue text-white truncate">
-            1. Packing
+        <!-- Main Navigation: WORK (with subheads) + ADMIN -->
+        <div id="navTabsGrid" class="grid grid-cols-2 gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-slate-800">
+          <button onclick="switchPage(1)" id="tabWork" class="py-2 px-2 rounded-lg text-xs font-extrabold btn-blue text-white truncate">
+            🛠️ WORK (Daily Operations)
           </button>
-          <button onclick="switchPage(2)" id="tab2" class="py-2 px-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white truncate">
-            2. Box QC
+          <button onclick="switchPage(4)" id="tab4" class="py-2 px-2 rounded-lg text-xs font-extrabold text-amber-300 hover:text-white truncate">
+            👑 ADMIN (IDs &amp; Access)
           </button>
-          <button onclick="switchPage(3)" id="tab3" class="py-2 px-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white truncate">
-            3. Check (Z)
+        </div>
+
+        <!-- WORK Subhead Strip (All existing working actions + dynamic daily work modules) -->
+        <div id="workSubheadBar" class="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-0.5">
+          <button onclick="switchWorkSubhead('packing')" id="sub_packing" data-work-key="packing" class="shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white border border-blue-400/50">
+            1. ISBN Packing &amp; Stock
           </button>
-          <button onclick="switchPage(4)" id="tab4" class="py-2 px-1.5 rounded-lg text-xs font-bold text-amber-300 hover:text-white truncate">
-            4. Admin
+          <button onclick="switchWorkSubhead('box_qc')" id="sub_box_qc" data-work-key="box_qc" class="shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 text-slate-300 hover:text-white border border-slate-800">
+            2. Box QC Scanner
           </button>
+          <button onclick="switchWorkSubhead('check_z')" id="sub_check_z" data-work-key="check_z" class="shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 text-slate-300 hover:text-white border border-slate-800">
+            3. Check (Col Z)
+          </button>
+          <span id="customWorkSubheads" class="contents"></span>
         </div>
       </div>
     </header>
@@ -204,22 +212,25 @@
     <main id="page-1" class="max-w-2xl mx-auto px-4 pt-4 space-y-4">
 
       <!-- Stock Master Card -->
-      <div class="ui-card p-4 flex items-center justify-between gap-2 flex-wrap">
-        <div>
-          <div class="text-sm font-bold text-white">
-            Stock Master: <span id="stockMasterCount" class="text-blue-400 font-extrabold">0 ISBNs</span>
+      <div class="ui-card p-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <div class="text-sm font-bold text-white">
+              Stock Master: <span id="stockMasterCount" class="text-blue-400 font-extrabold">0 ISBNs</span>
+            </div>
+            <div id="stockFileLabel" class="text-xs text-slate-400 font-mono truncate max-w-[260px]">No stock file • Max 300 MB</div>
           </div>
-          <div id="stockFileLabel" class="text-xs text-slate-400 font-mono truncate max-w-[220px]">No stock file</div>
+          <div id="adminStockControls" class="flex items-center gap-2">
+            <label class="cursor-pointer btn-blue px-3 py-2 rounded-lg text-xs font-bold text-white">
+              Upload Stock
+              <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleStockUpload(event)" />
+            </label>
+            <button onclick="clearStockMaster()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">
+              Reset
+            </button>
+          </div>
         </div>
-        <div id="adminStockControls" class="flex items-center gap-2">
-          <label class="cursor-pointer btn-blue px-3 py-2 rounded-lg text-xs font-bold text-white">
-            Upload Stock
-            <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleStockUpload(event)" />
-          </label>
-          <button onclick="clearStockMaster()" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">
-            Reset
-          </button>
-        </div>
+        <div id="stockUploadProgress" class="hidden text-[11px] font-semibold px-3 py-2 rounded-lg bg-sky-950/60 border border-sky-700/60 text-sky-200 font-mono"></div>
       </div>
 
       <!-- Scanner & Quick Lookup / Manual Add -->
@@ -300,6 +311,26 @@
             ✏️ Edit ISBN
           </button>
         </div>
+
+        <details class="pt-2 border-t border-slate-800/80">
+          <summary class="cursor-pointer text-[11px] font-bold text-emerald-300 select-none">
+            📋 Bulk Stock Paste (Bina Excel File Ke Direct ISBN + Qty + Location Paste Karein)
+          </summary>
+          <div class="space-y-2 pt-2.5">
+            <textarea
+              id="bulkStockPasteInput"
+              rows="4"
+              placeholder="Har line me: ISBN, Qty, Location (comma, tab, ya space se alag)&#10;Example:&#10;9789355431234, 10, WH-02-RACK-4&#10;9788169460972	5	WH-01"
+              class="w-full inp-box p-2.5 text-xs font-mono placeholder-slate-500"
+            ></textarea>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-[10px] text-slate-400">Sirf 1-2 ISBN ke liye upar Edit ISBN use karein; bulk lines yahan paste karein.</span>
+              <button type="button" onclick="applyBulkStockPaste()" class="btn-green px-3.5 py-1.5 rounded-lg text-xs font-extrabold text-white">
+                Apply Bulk Stock
+              </button>
+            </div>
+          </div>
+        </details>
       </div>
 
       <!-- Undo Banner when a scanned ISBN is deleted -->
@@ -347,7 +378,7 @@
             <div class="text-sm font-bold text-white">
               Packing Sheet: <span id="boxCountText" class="text-blue-400 font-extrabold">0 Boxes</span>
             </div>
-            <div id="fileNameText" class="text-xs text-slate-400 font-mono truncate max-w-[230px]">No file uploaded</div>
+            <div id="fileNameText" class="text-xs text-slate-400 font-mono truncate max-w-[260px]">No file uploaded • Max 300 MB</div>
           </div>
           <div id="adminSheetControls" class="flex items-center gap-2">
             <label class="cursor-pointer btn-blue px-3.5 py-2 rounded-lg text-xs font-bold text-white">
@@ -359,7 +390,65 @@
             </button>
           </div>
         </div>
+        <div id="sheetUploadProgress" class="hidden text-[11px] font-semibold px-3 py-2 rounded-lg bg-sky-950/60 border border-sky-700/60 text-sky-200 font-mono"></div>
         <div id="boxChips" class="flex gap-1.5 overflow-x-auto pb-1"></div>
+
+        <details class="pt-2 border-t border-slate-800/80">
+          <summary class="cursor-pointer text-[11px] font-bold text-sky-300 select-none">
+            📋 Paste Packing Sheet (Kisi Bhi Format Me — Auto Header + Column Mapper)
+          </summary>
+          <div class="space-y-2.5 pt-2.5">
+            <textarea
+              id="packingSheetPasteInput"
+              rows="5"
+              placeholder="Excel / Google Sheets se rows copy karke yahan paste karein (header ho ya na ho, koi bhi column order chalega)..."
+              oninput="previewPackingPasteColumns()"
+              class="w-full inp-box p-2.5 text-xs font-mono placeholder-slate-500"
+            ></textarea>
+
+            <div id="pasteColumnMapperBox" class="hidden bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">Column Mapper (Auto-Detected — Adjust if needed)</span>
+                <label class="inline-flex items-center gap-1 text-[10px] text-slate-300 cursor-pointer">
+                  <input type="checkbox" id="pasteHasHeaderChk" checked onchange="previewPackingPasteColumns()" class="accent-blue-500" />
+                  <span>Row 1 is Header</span>
+                </label>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                <div>
+                  <label class="text-[10px] text-slate-400">Box Series *</label>
+                  <select id="mapColSeries" class="w-full mt-0.5 inp-box px-2 py-1 text-xs"></select>
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-400">Label ISBN / FNSKU *</label>
+                  <select id="mapColIsbn" class="w-full mt-0.5 inp-box px-2 py-1 text-xs"></select>
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-400">Case Qty *</label>
+                  <select id="mapColQty" class="w-full mt-0.5 inp-box px-2 py-1 text-xs"></select>
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-400">Title</label>
+                  <select id="mapColTitle" class="w-full mt-0.5 inp-box px-2 py-1 text-xs"></select>
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-400">Location</label>
+                  <select id="mapColLoc" class="w-full mt-0.5 inp-box px-2 py-1 text-xs"></select>
+                </div>
+                <div>
+                  <label class="text-[10px] text-slate-400">Check (Col Z / Flag)</label>
+                  <select id="mapColCheck" class="w-full mt-0.5 inp-box px-2 py-1 text-xs"></select>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2">
+              <button type="button" onclick="applyPastedPackingSheet()" class="btn-blue px-3.5 py-1.5 rounded-lg text-xs font-extrabold text-white">
+                Load Pasted Packing Sheet
+              </button>
+            </div>
+          </div>
+        </details>
       </div>
 
       <div class="ui-card p-4 space-y-3">
@@ -519,6 +608,25 @@
     </main>
 
     <!-- ========================================================= -->
+    <!-- DYNAMIC DAILY WORK SUBHEAD CONTAINER (work/<slug>.js)      -->
+    <!-- ========================================================= -->
+    <main id="page-work-custom" class="hidden max-w-2xl mx-auto px-4 pt-4 space-y-4">
+      <div class="ui-card p-4 space-y-2 border-indigo-500/40">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-400">WORK SUBHEAD MODULE</div>
+            <h2 id="customWorkTitle" class="text-base font-extrabold text-white">Daily Work Module</h2>
+            <p id="customWorkDesc" class="text-xs text-slate-400"></p>
+          </div>
+          <span id="customWorkScriptBadge" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-mono text-emerald-300">
+            work/custom.js
+          </span>
+        </div>
+      </div>
+      <div id="customWorkMount" class="space-y-3"></div>
+    </main>
+
+    <!-- ========================================================= -->
     <!-- PAGE 4: ADMIN CONTROL PANEL (USERS + AUTO-SYNC + LOGS)    -->
     <!-- ========================================================= -->
     <main id="page-4" class="hidden max-w-2xl mx-auto px-4 pt-4 space-y-4">
@@ -550,10 +658,17 @@
           </div>
           <div>
             <label class="text-[10px] font-bold uppercase text-slate-400">Role</label>
-            <select id="newStaffRole" class="w-full mt-1 inp-box px-3 py-2 text-xs font-bold">
-              <option value="PACKER" selected>PACKER (Scan, Edit Qty/Loc, QC)</option>
+            <select id="newStaffRole" onchange="renderNewUserWorkAccessCheckboxes()" class="w-full mt-1 inp-box px-3 py-2 text-xs font-bold">
+              <option value="PACKER" selected>EMPLOYEE / PACKER (Assigned Work Only)</option>
               <option value="ADMIN">ADMIN (Full Control + Users)</option>
             </select>
+          </div>
+          <div class="sm:col-span-2 bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">Assigned WORK Subheads Access (Admin Decides)</span>
+              <span class="text-[10px] text-slate-400">Employee login ke baad sirf checked kaam dikhenge</span>
+            </div>
+            <div id="newUserWorkPermissionsBox" class="flex flex-wrap gap-2 pt-0.5"></div>
           </div>
           <div class="sm:col-span-2 flex justify-end pt-1">
             <button type="submit" class="btn-blue px-4 py-2 rounded-lg text-xs font-extrabold text-white">
@@ -563,6 +678,44 @@
         </form>
 
         <div id="usersListContainer" class="space-y-2 text-xs"></div>
+      </div>
+
+      <!-- Modular WORK Subhead Builder & GitHub work/<name>.js Connector -->
+      <div class="ui-card p-4 space-y-3 border-indigo-500/35">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h2 class="text-sm font-extrabold text-white">🧩 Daily WORK Subheads &amp; Separate Code File (<code class="text-emerald-300">work/&lt;name&gt;.js</code>)</h2>
+            <p class="text-xs text-slate-400">Har naye daily kaam ka code alag <code class="text-sky-300">work/&lt;slug&gt;.js</code> file me rakhein aur GitHub se connect karein — debugging aasan rahegi.</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[11px] font-bold">
+            Modular Work Registry
+          </span>
+        </div>
+
+        <form onsubmit="handleAddWorkSubhead(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-slate-950/80 p-3 rounded-xl border border-slate-800">
+          <div>
+            <label class="text-[10px] font-bold uppercase text-slate-400">Work Subhead Title *</label>
+            <input id="newWorkTitle" type="text" required placeholder="e.g. Dispatch & Manifest" class="w-full mt-1 inp-box px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase text-slate-400">Work File Slug (<code class="text-emerald-300">work/&lt;slug&gt;.js</code>)</label>
+            <input id="newWorkSlug" type="text" placeholder="e.g. dispatch_manifest" class="w-full mt-1 inp-box px-3 py-2 text-xs font-mono lowercase" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="text-[10px] font-bold uppercase text-slate-400">Short Description</label>
+            <input id="newWorkDesc" type="text" placeholder="e.g. Daily courier & manifest verification" class="w-full mt-1 inp-box px-3 py-2 text-xs" />
+          </div>
+          <div class="sm:col-span-2 flex items-center justify-between gap-2 flex-wrap pt-1">
+            <button type="button" onclick="downloadStarterWorkTemplate()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-emerald-300 border border-slate-700">
+              ⬇️ Download Starter <code class="font-mono">work/sample_work.js</code>
+            </button>
+            <button type="submit" class="btn-blue px-4 py-2 rounded-lg text-xs font-extrabold text-white">
+              + Add WORK Subhead &amp; Register File
+            </button>
+          </div>
+        </form>
+
+        <div id="workSubheadsManageList" class="space-y-2 text-xs"></div>
       </div>
 
       <!-- Auto-Sync Engine Status -->
@@ -816,14 +969,26 @@
       ACTIVE: 'wh_gh_active_v1',
       DRAFTS: 'wh_gh_drafts_v1',
       PAGE: 'wh_gh_page_v1',
+      SUBHEAD: 'wh_gh_work_subhead_v1',
+      WORK_SUBHEADS: 'wh_gh_work_subheads_v1',
       SETTINGS: 'wh_gh_settings_v1'
     };
+
+    const BUILTIN_WORK_SUBHEADS = [
+      { key: 'packing', label: '1. ISBN Packing & Stock', file: 'builtin', desc: 'ISBN stock check, manual qty/location edit, bulk paste & report export' },
+      { key: 'box_qc', label: '2. Box QC Scanner', file: 'builtin', desc: 'Box series lookup, flexible paste/upload & ISBN/FNSKU verification' },
+      { key: 'check_z', label: '3. Check (Col Z)', file: 'builtin', desc: 'Column Z Check boxes tracking & QC status' },
+      { key: 'pdf_extractor', label: '4. Universal PDF Extractor', file: 'pdf_extractor', desc: 'Integrated PDF data extractor (work/pdf_extractor.js • sachin-01001/Universal_Pdf_Data_Extractor)' }
+    ];
+
+    const ALL_DEFAULT_WORK_KEYS = ['packing', 'box_qc', 'check_z'];
 
     const SEED_USERS = {
       admin: {
         username: 'admin',
         name: 'Sachin (Admin)',
         role: 'ADMIN',
+        allowedWorks: ['*'],
         passHash: '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
         active: true,
         createdAt: '2026-12-14'
@@ -832,6 +997,7 @@
         username: 'packer1',
         name: 'Packer 01',
         role: 'PACKER',
+        allowedWorks: ['packing', 'box_qc', 'check_z'],
         passHash: '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92',
         active: true,
         createdAt: '2026-12-14'
@@ -841,6 +1007,8 @@
     let authUsers = {};
     let currentUser = null;
     let auditLogs = [];
+    let workSubheads = [...BUILTIN_WORK_SUBHEADS];
+    let activeWorkSubhead = 'packing';
 
     let currentPage = 1;
     let stockMaster = {};
@@ -1095,15 +1263,15 @@
       const headerSyncBtn = document.getElementById('headerSyncBtn');
 
       if (isAdmin) {
-        navGrid.classList.remove('grid-cols-3');
-        navGrid.classList.add('grid-cols-4');
+        navGrid.classList.remove('grid-cols-1');
+        navGrid.classList.add('grid-cols-2');
         tab4.classList.remove('hidden');
         adminStockCtrl.classList.remove('hidden');
         adminSheetCtrl.classList.remove('hidden');
         headerSyncBtn.classList.remove('hidden');
       } else {
-        navGrid.classList.remove('grid-cols-4');
-        navGrid.classList.add('grid-cols-3');
+        navGrid.classList.remove('grid-cols-2');
+        navGrid.classList.add('grid-cols-1');
         tab4.classList.add('hidden');
         adminStockCtrl.classList.add('hidden');
         adminSheetCtrl.classList.add('hidden');
@@ -1179,14 +1347,179 @@
       }
     });
 
-    function reloadAllFromStorage() {
+    const MAX_LARGE_FILE_MB = 300;
+    const LARGE_DB_NAME = 'wh_ops_large_db_v1';
+    const LARGE_STORE_NAME = 'large_datasets';
+
+    function openLargeDb() {
+      return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) return reject(new Error('IndexedDB not supported'));
+        const req = indexedDB.open(LARGE_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(LARGE_STORE_NAME)) {
+            db.createObjectStore(LARGE_STORE_NAME);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function idbSetLarge(key, val) {
+      try {
+        const db = await openLargeDb();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(LARGE_STORE_NAME, 'readwrite');
+          tx.objectStore(LARGE_STORE_NAME).put(val, key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (e) {}
+
+      try {
+        localStorage.setItem(key, JSON.stringify(val));
+      } catch (quotaErr) {
+        // Large dataset safely lives in IndexedDB when localStorage quota is exceeded
+        try { localStorage.removeItem(key); } catch (_) {}
+      }
+    }
+
+    async function idbGetLarge(key, fallbackObj = {}) {
+      try {
+        const db = await openLargeDb();
+        const idbVal = await new Promise((resolve) => {
+          const tx = db.transaction(LARGE_STORE_NAME, 'readonly');
+          const req = tx.objectStore(LARGE_STORE_NAME).get(key);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(undefined);
+        });
+        if (idbVal && typeof idbVal === 'object') return idbVal;
+      } catch (e) {}
+
+      try {
+        const lsVal = localStorage.getItem(key);
+        if (lsVal) return JSON.parse(lsVal);
+      } catch (e) {}
+      return fallbackObj;
+    }
+
+    async function idbDeleteLarge(key) {
+      try {
+        const db = await openLargeDb();
+        await new Promise((resolve) => {
+          const tx = db.transaction(LARGE_STORE_NAME, 'readwrite');
+          tx.objectStore(LARGE_STORE_NAME).delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      } catch (e) {}
+      try { localStorage.removeItem(key); } catch (e) {}
+    }
+
+    function setUploadProgress(target, msg, isError = false) {
+      const el = document.getElementById(target === 'stock' ? 'stockUploadProgress' : 'sheetUploadProgress');
+      if (!el) return;
+      if (!msg) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+      }
+      el.classList.remove('hidden');
+      el.className = isError
+        ? 'text-[11px] font-semibold px-3 py-2 rounded-lg bg-rose-950/70 border border-rose-700/70 text-rose-200 font-mono'
+        : 'text-[11px] font-semibold px-3 py-2 rounded-lg bg-sky-950/60 border border-sky-700/60 text-sky-200 font-mono';
+      el.textContent = msg;
+    }
+
+    function validateLargeFileSize(file) {
+      if (!file) return false;
+      const sizeMb = file.size / (1024 * 1024);
+      if (sizeMb > MAX_LARGE_FILE_MB) {
+        alert(`File size ${sizeMb.toFixed(1)} MB hai, jo ${MAX_LARGE_FILE_MB} MB limit se zyada hai. Kripya ${MAX_LARGE_FILE_MB} MB tak ki file chunein.`);
+        return false;
+      }
+      return true;
+    }
+
+    function parseCsvLineFast(line) {
+      const out = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === ',' && !inQuotes) {
+          out.push(cur);
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur);
+      return out;
+    }
+
+    async function readRowsFromFileLargeSafe(file, progressTarget) {
+      const sizeMb = file.size / (1024 * 1024);
+      const isCsv = file.name.toLowerCase().endsWith('.csv');
+
+      if (isCsv && typeof file.text === 'function' && sizeMb >= 25) {
+        setUploadProgress(progressTarget, `Reading large CSV (${sizeMb.toFixed(1)} MB)...`);
+        const rawText = await file.text();
+        setUploadProgress(progressTarget, `Parsing CSV rows (${sizeMb.toFixed(1)} MB)...`);
+        const lines = rawText.split(/\r?\n/);
+        const rows = [];
+        for (let i = 0; i < lines.length; i++) {
+          const ln = lines[i];
+          if (!ln || !ln.trim()) continue;
+          rows.push(parseCsvLineFast(ln));
+          if (i > 0 && i % 25000 === 0) {
+            setUploadProgress(progressTarget, `Parsed ${i.toLocaleString()} rows...`);
+            await new Promise(r => setTimeout(r, 0));
+          }
+        }
+        return rows;
+      }
+
+      setUploadProgress(progressTarget, `Reading file (${sizeMb.toFixed(1)} MB) into memory...`);
+      const buf = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = evt => resolve(evt.target.result);
+        reader.onerror = () => reject(reader.error || new Error('File read failed'));
+        reader.readAsArrayBuffer(file);
+      });
+
+      setUploadProgress(progressTarget, `Parsing spreadsheet (${sizeMb.toFixed(1)} MB)...`);
+      await new Promise(r => setTimeout(r, 10));
+      const wb = XLSX.read(new Uint8Array(buf), { type: 'array', dense: true });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      return XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    }
+
+    async function reloadAllFromStorage() {
       loadAuthUsers();
       auditLogs = JSON.parse(localStorage.getItem(STORAGE.AUDIT_LOGS) || '[]');
-      stockMaster = JSON.parse(localStorage.getItem(STORAGE.STOCK_MASTER) || '{}');
+      try {
+        const savedSubs = JSON.parse(localStorage.getItem(STORAGE.WORK_SUBHEADS) || 'null');
+        workSubheads = Array.isArray(savedSubs) && savedSubs.length ? savedSubs : [...BUILTIN_WORK_SUBHEADS];
+      } catch (_) {
+        workSubheads = [...BUILTIN_WORK_SUBHEADS];
+      }
+      activeWorkSubhead = localStorage.getItem(STORAGE.SUBHEAD) || 'packing';
+      renderWorkSubheadBar();
+      renderNewUserWorkAccessCheckboxes();
+      stockMaster = await idbGetLarge(STORAGE.STOCK_MASTER, {});
       stockFile = localStorage.getItem(STORAGE.STOCK_FILE) || 'No stock file';
       stockScans = JSON.parse(localStorage.getItem(STORAGE.STOCK_SCANS) || '[]');
 
-      boxesMap = JSON.parse(localStorage.getItem(STORAGE.BOXES) || '{}');
+      boxesMap = await idbGetLarge(STORAGE.BOXES, {});
       fileName = localStorage.getItem(STORAGE.FILE) || 'No file uploaded';
       savedQc = JSON.parse(localStorage.getItem(STORAGE.SAVED) || '{}');
       drafts = JSON.parse(localStorage.getItem(STORAGE.DRAFTS) || '{}');
@@ -1333,6 +1666,7 @@
         updatedAt: nowIso,
         authUsers,
         auditLogs,
+        workSubheads,
         stockMaster,
         stockFile,
         stockScans,
@@ -1356,9 +1690,13 @@
         auditLogs = data.auditLogs;
         localStorage.setItem(STORAGE.AUDIT_LOGS, JSON.stringify(auditLogs));
       }
-      if (data.stockMaster) {
+      if (Array.isArray(data.workSubheads) && data.workSubheads.length) {
+        workSubheads = data.workSubheads;
+        localStorage.setItem(STORAGE.WORK_SUBHEADS, JSON.stringify(workSubheads));
+      }
+      if (data.stockMaster && Object.keys(data.stockMaster).length) {
         stockMaster = data.stockMaster;
-        localStorage.setItem(STORAGE.STOCK_MASTER, JSON.stringify(stockMaster));
+        idbSetLarge(STORAGE.STOCK_MASTER, stockMaster);
       }
       if (typeof data.stockFile === 'string') {
         stockFile = data.stockFile;
@@ -1368,9 +1706,9 @@
         stockScans = data.stockScans;
         localStorage.setItem(STORAGE.STOCK_SCANS, JSON.stringify(stockScans));
       }
-      if (data.boxesMap) {
+      if (data.boxesMap && Object.keys(data.boxesMap).length) {
         boxesMap = data.boxesMap;
-        localStorage.setItem(STORAGE.BOXES, JSON.stringify(boxesMap));
+        idbSetLarge(STORAGE.BOXES, boxesMap);
       }
       if (typeof data.fileName === 'string') {
         fileName = data.fileName;
@@ -1411,6 +1749,19 @@
     }
 
     async function pushToGas(payload) {
+      let stateToSend = payload;
+      let slimmedMaster = false;
+      const fullStr = JSON.stringify(payload);
+      if (fullStr.length > 420000) {
+        slimmedMaster = true;
+        stateToSend = {
+          ...payload,
+          stockMaster: {},
+          boxesMap: {},
+          largeDatasetLocalOnly: true
+        };
+      }
+
       const res = await fetch(settings.gasUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -1418,13 +1769,13 @@
           key: settings.gasKey,
           room: settings.room || 'DEFAULT',
           updatedBy: currentUser ? `${currentUser.username} (${currentUser.role})` : 'system',
-          state: payload
+          state: stateToSend
         })
       });
       if (!res.ok) throw new Error(`GAS HTTP ${res.status}`);
       const data = await res.json();
       if (!data || !data.ok) throw new Error((data && data.error) || 'GAS rejected request');
-      return data;
+      return { ...data, slimmedMaster };
     }
 
     async function pullFromGas() {
@@ -1568,6 +1919,55 @@
     // =========================================================
     // ADMIN PANEL: CREATE / TOGGLE PACKER USERS & AUDIT LOGS
     // =========================================================
+    function getAllowedWorkKeysForUser(user) {
+      if (!user) return [];
+      if (user.role === 'ADMIN') return ['*'];
+      if (Array.isArray(user.allowedWorks)) return user.allowedWorks;
+      return ['packing', 'box_qc', 'check_z'];
+    }
+
+    function userCanAccessWork(workKey) {
+      if (!currentUser) return false;
+      if (currentUser.role === 'ADMIN') return true;
+      const allowed = getAllowedWorkKeysForUser(currentUser);
+      return allowed.includes('*') || allowed.includes(workKey);
+    }
+
+    function renderNewUserWorkAccessCheckboxes() {
+      const box = document.getElementById('newUserWorkPermissionsBox');
+      const roleSel = document.getElementById('newStaffRole');
+      if (!box) return;
+      const isAdm = roleSel && roleSel.value === 'ADMIN';
+      if (isAdm) {
+        box.innerHTML = `<span class="text-[11px] font-bold text-amber-300">ADMIN ko sabhi WORK subheads ka full access milta hai.</span>`;
+        return;
+      }
+      box.innerHTML = workSubheads.map(w => `
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer">
+          <input type="checkbox" class="new-user-work-chk accent-emerald-500" value="${w.key}" checked />
+          <span>${w.label}</span>
+        </label>
+      `).join('');
+    }
+
+    function toggleUserWorkPermission(username, workKey) {
+      if (!currentUser || currentUser.role !== 'ADMIN') return;
+      const u = authUsers[username];
+      if (!u || u.role === 'ADMIN') return;
+      const cur = new Set(getAllowedWorkKeysForUser(u).filter(k => k !== '*'));
+      if (cur.has(workKey)) cur.delete(workKey);
+      else cur.add(workKey);
+      u.allowedWorks = Array.from(cur);
+      localStorage.setItem(STORAGE.AUTH_USERS, JSON.stringify(authUsers));
+      renderAdminPanel();
+      if (currentUser.username === username) {
+        currentUser = { ...currentUser, allowedWorks: u.allowedWorks };
+        sessionStorage.setItem(STORAGE.SESSION, JSON.stringify(currentUser));
+        renderWorkSubheadBar();
+      }
+      notifyLocalPeers();
+    }
+
     async function handleCreateUser(e) {
       e.preventDefault();
       if (!currentUser || currentUser.role !== 'ADMIN') {
@@ -1580,12 +1980,18 @@
       const role = document.getElementById('newStaffRole').value;
 
       if (!name || !username || !pass) return;
+      let allowedWorks = ['*'];
+      if (role !== 'ADMIN') {
+        allowedWorks = Array.from(document.querySelectorAll('.new-user-work-chk:checked')).map(el => el.value);
+      }
+
       const passHash = await sha256(pass);
 
       authUsers[username] = {
         username,
         name,
         role,
+        allowedWorks,
         passHash,
         active: true,
         createdAt: new Date().toISOString().slice(0, 10)
@@ -1598,7 +2004,7 @@
 
       renderAdminPanel();
       notifyLocalPeers();
-      alert(`User "${username}" (${role}) create ho gaya aur auto-sync ho raha hai!`);
+      alert(`User "${username}" (${role}) create ho gaya aur assigned kaam ka access set ho gaya!`);
     }
 
     function toggleUserStatus(username) {
@@ -1645,6 +2051,18 @@
                 <div class="text-[11px] text-slate-400 mt-0.5">
                   Status: <strong class="${isActive ? 'text-emerald-400' : 'text-rose-400'}">${isActive ? 'Active' : 'Disabled'}</strong> • Created: ${u.createdAt || '-'}
                 </div>
+                ${!isAdm ? `
+                  <div class="flex flex-wrap gap-1.5 mt-2">
+                    ${workSubheads.map(w => {
+                      const hasPerm = getAllowedWorkKeysForUser(u).includes(w.key);
+                      return `
+                        <button type="button" onclick="toggleUserWorkPermission('${u.username}', '${w.key}')" class="px-2 py-0.5 rounded text-[10px] font-bold border ${hasPerm ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-slate-950 text-slate-500 border-slate-700'}">
+                          ${hasPerm ? '✓' : '✕'} ${w.label}
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : `<div class="text-[10px] text-amber-300/90 mt-1">All WORK Subheads Allowed</div>`}
               </div>
               ${u.username !== 'admin' ? `
                 <div class="flex items-center gap-1.5">
@@ -1774,6 +2192,192 @@
     // =========================================================
     // NAVIGATION & EXCEL EXPORT
     // =========================================================
+    function renderWorkSubheadBar() {
+      const bar = document.getElementById('workSubheadBar');
+      const customContainer = document.getElementById('customWorkSubheads');
+      if (!bar) return;
+
+      const allowedWorks = workSubheads.filter(w => userCanAccessWork(w.key));
+      if (!allowedWorks.length) {
+        bar.innerHTML = `<span class="text-[11px] text-rose-300 font-semibold py-1">Aapke ID ko abhi koi WORK subhead assign nahi hua hai. Admin se access lein.</span>`;
+        [1, 2, 3].forEach(p => {
+          const el = document.getElementById(`page-${p}`);
+          if (el) el.classList.add('hidden');
+        });
+        const cw = document.getElementById('page-work-custom');
+        if (cw) cw.classList.add('hidden');
+        return;
+      }
+
+      if (!allowedWorks.some(w => w.key === activeWorkSubhead)) {
+        activeWorkSubhead = allowedWorks[0].key;
+        localStorage.setItem(STORAGE.SUBHEAD, activeWorkSubhead);
+      }
+
+      const builtinKeys = ['packing', 'box_qc', 'check_z'];
+      builtinKeys.forEach(bk => {
+        const btn = document.getElementById(`sub_${bk}`);
+        const can = allowedWorks.some(w => w.key === bk);
+        if (btn) {
+          btn.classList.toggle('hidden', !can);
+          const isAct = (currentPage !== 4) && (activeWorkSubhead === bk);
+          btn.className = isAct
+            ? 'shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white border border-blue-400/50'
+            : 'shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 text-slate-300 hover:text-white border border-slate-800';
+        }
+      });
+
+      if (customContainer) {
+        const extraSubs = allowedWorks.filter(w => !builtinKeys.includes(w.key));
+        customContainer.innerHTML = extraSubs.map(w => {
+          const isAct = (currentPage !== 4) && (activeWorkSubhead === w.key);
+          return `
+            <button onclick="switchWorkSubhead('${w.key}')" id="sub_${w.key}" data-work-key="${w.key}" class="shrink-0 px-3 py-1.5 rounded-lg text-[11px] truncate ${isAct ? 'font-extrabold bg-indigo-600 text-white border border-indigo-400/60' : 'font-bold bg-slate-900 text-indigo-200 hover:text-white border border-slate-800'}">
+              ${w.label}
+            </button>
+          `;
+        }).join('');
+      }
+
+      const mgmtEl = document.getElementById('workSubheadsManageList');
+      if (mgmtEl) {
+        mgmtEl.innerHTML = workSubheads.map(w => {
+          const isCustom = !builtinKeys.includes(w.key);
+          const fileLabel = w.file === 'builtin' ? 'Built-in WORK' : `work/${w.file}.js`;
+          return `
+            <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-white">${w.label}</span>
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-800 text-emerald-300">${fileLabel}</span>
+                </div>
+                <div class="text-[11px] text-slate-400">${w.desc || ''}</div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="switchWorkSubhead('${w.key}')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 font-semibold">Open</button>
+                ${isCustom ? `<button type="button" onclick="removeWorkSubhead('${w.key}')" class="px-2.5 py-1 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-300 font-semibold">Delete</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    async function loadExternalWorkScript(slug) {
+      const cleanSlug = String(slug || '').replace(/[^a-z0-9_-]/g, '');
+      const mount = document.getElementById('customWorkMount');
+      if (!cleanSlug || !mount) return;
+      mount.innerHTML = `<div class="ui-card p-4 text-xs text-slate-400 font-mono">Loading module <strong class="text-emerald-300">work/${cleanSlug}.js</strong>...</div>`;
+
+      const globalFn = window[`renderWork_${cleanSlug.replace(/-/g, '_')}`];
+      if (typeof globalFn === 'function') {
+        await globalFn(mount);
+        return;
+      }
+
+      const scriptId = `work-script-${cleanSlug}`;
+      const existing = document.getElementById(scriptId);
+      if (existing) existing.remove();
+
+      await new Promise((resolve) => {
+        const s = document.createElement('script');
+        s.id = scriptId;
+        s.src = `work/${cleanSlug}.js?_t=${Date.now()}`;
+        s.onload = () => resolve();
+        s.onerror = () => resolve();
+        document.body.appendChild(s);
+      });
+
+      const loadedFn = window[`renderWork_${cleanSlug.replace(/-/g, '_')}`];
+      if (typeof loadedFn === 'function') {
+        await loadedFn(mount);
+      } else {
+        mount.innerHTML = `
+          <div class="ui-card p-4 space-y-2 text-xs border-amber-500/40">
+            <div class="font-bold text-amber-300">Separate File Ready: <code class="font-mono text-white">work/${cleanSlug}.js</code></div>
+            <p class="text-slate-300 leading-relaxed">
+              Is kaam ka code alag file <code class="font-mono text-emerald-300">work/${cleanSlug}.js</code> me GitHub repo ke <code class="font-mono text-sky-300">work/</code> folder me commit karein aur function name rakhein:
+              <code class="font-mono text-amber-200 block mt-1">window.renderWork_${cleanSlug.replace(/-/g, '_')} = function(container) { ... };</code>
+            </p>
+          </div>
+        `;
+      }
+    }
+
+    async function switchWorkSubhead(workKey) {
+      if (!userCanAccessWork(workKey)) {
+        return alert('Aapko is WORK subhead ka access nahi mila hai.');
+      }
+      activeWorkSubhead = workKey;
+      localStorage.setItem(STORAGE.SUBHEAD, workKey);
+      const pageMap = { packing: 1, box_qc: 2, check_z: 3 };
+      const targetPage = pageMap[workKey] || 99;
+      await switchPage(targetPage, true);
+    }
+
+    async function handleAddWorkSubhead(e) {
+      e.preventDefault();
+      if (!currentUser || currentUser.role !== 'ADMIN') return alert('Sirf Admin naya WORK subhead add kar sakta hai.');
+      const title = document.getElementById('newWorkTitle').value.trim();
+      const rawSlug = document.getElementById('newWorkSlug').value.trim().toLowerCase();
+      const desc = document.getElementById('newWorkDesc').value.trim() || 'Custom daily warehouse workflow module';
+      if (!title) return;
+
+      const slug = (rawSlug || title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || `work_${Date.now()}`).replace(/[^a-z0-9_-]/g, '');
+      if (workSubheads.some(w => w.key === slug)) {
+        return alert(`Work key "${slug}" pehle se maujood hai.`);
+      }
+
+      workSubheads.push({
+        key: slug,
+        label: title,
+        file: slug,
+        desc
+      });
+      localStorage.setItem(STORAGE.WORK_SUBHEADS, JSON.stringify(workSubheads));
+      document.getElementById('newWorkTitle').value = '';
+      document.getElementById('newWorkSlug').value = '';
+      document.getElementById('newWorkDesc').value = '';
+
+      renderWorkSubheadBar();
+      renderNewUserWorkAccessCheckboxes();
+      renderAdminPanel();
+      notifyLocalPeers();
+      alert(`WORK subhead "${title}" add ho gaya! Iska code file work/${slug}.js rakhein.`);
+    }
+
+    function removeWorkSubhead(key) {
+      if (!currentUser || currentUser.role !== 'ADMIN') return;
+      if (['packing', 'box_qc', 'check_z'].includes(key)) return;
+      if (!confirm(`WORK subhead "${key}" remove karein?`)) return;
+      workSubheads = workSubheads.filter(w => w.key !== key);
+      localStorage.setItem(STORAGE.WORK_SUBHEADS, JSON.stringify(workSubheads));
+      if (activeWorkSubhead === key) activeWorkSubhead = 'packing';
+      renderWorkSubheadBar();
+      renderNewUserWorkAccessCheckboxes();
+      renderAdminPanel();
+      switchPage(1, true);
+      notifyLocalPeers();
+    }
+
+    function downloadStarterWorkTemplate() {
+      const starter = `// Save this file in your GitHub repo as: work/sample_work.js
+window.renderWork_sample_work = function(container) {
+  container.innerHTML = \`
+    <div class="ui-card p-4 space-y-3 text-xs">
+      <div class="font-extrabold text-emerald-400">✅ Connected to work/sample_work.js</div>
+      <p class="text-slate-300">Yahan is specific daily kaam ka UI aur logic likhein. index.html clean rahega aur debugging aasan hogi.</p>
+    </div>
+  \`;
+};
+`;
+      const blob = new Blob([starter], { type: 'application/javascript' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'sample_work.js';
+      a.click();
+    }
+
     async function switchPage(page, stopCamera = true) {
       if (page === 4 && (!currentUser || currentUser.role !== 'ADMIN')) {
         page = 1;
@@ -1782,16 +2386,52 @@
       currentPage = page;
       localStorage.setItem(STORAGE.PAGE, String(page));
 
-      [1, 2, 3, 4].forEach(p => {
+      const allowedWorks = workSubheads.filter(w => userCanAccessWork(w.key));
+      const isAdminView = (page === 4);
+
+      [1, 2, 3].forEach(p => {
         const pgEl = document.getElementById(`page-${p}`);
-        const tbEl = document.getElementById(`tab${p}`);
-        if (pgEl) pgEl.classList.toggle('hidden', p !== page);
-        if (tbEl) {
-          tbEl.className = p === page
-            ? 'py-2 px-1.5 rounded-lg text-xs font-bold btn-blue text-white truncate'
-            : `py-2 px-1.5 rounded-lg text-xs font-bold ${p === 4 ? 'text-amber-300' : 'text-slate-400'} hover:text-white truncate`;
-        }
+        if (pgEl) pgEl.classList.add('hidden');
       });
+      const p4El = document.getElementById('page-4');
+      if (p4El) p4El.classList.toggle('hidden', !isAdminView);
+
+      const customEl = document.getElementById('page-work-custom');
+      const subBarEl = document.getElementById('workSubheadBar');
+      if (subBarEl) subBarEl.classList.toggle('hidden', isAdminView);
+
+      if (!isAdminView && allowedWorks.length > 0) {
+        if ([1, 2, 3].includes(page)) {
+          const pgEl = document.getElementById(`page-${page}`);
+          if (pgEl) pgEl.classList.remove('hidden');
+          if (customEl) customEl.classList.add('hidden');
+        } else {
+          const subObj = workSubheads.find(w => w.key === activeWorkSubhead);
+          if (subObj && customEl) {
+            customEl.classList.remove('hidden');
+            document.getElementById('customWorkTitle').textContent = subObj.label;
+            document.getElementById('customWorkDesc').textContent = subObj.desc || '';
+            document.getElementById('customWorkScriptBadge').textContent = `work/${subObj.file}.js`;
+            await loadExternalWorkScript(subObj.file);
+          }
+        }
+      } else if (customEl) {
+        customEl.classList.add('hidden');
+      }
+
+      const tabWork = document.getElementById('tabWork');
+      const tb4 = document.getElementById('tab4');
+      if (tabWork) {
+        tabWork.className = !isAdminView
+          ? 'py-2 px-2 rounded-lg text-xs font-extrabold btn-blue text-white truncate'
+          : 'py-2 px-2 rounded-lg text-xs font-bold text-slate-300 hover:text-white truncate';
+      }
+      if (tb4) {
+        tb4.className = isAdminView
+          ? 'py-2 px-2 rounded-lg text-xs font-extrabold bg-amber-500 text-slate-950 truncate'
+          : 'py-2 px-2 rounded-lg text-xs font-extrabold text-amber-300 hover:text-white truncate';
+      }
+      renderWorkSubheadBar();
 
       const expBtn = document.getElementById('exportBtn');
       if (page === 1) expBtn.textContent = 'Export Stock Excel';
@@ -1867,17 +2507,20 @@
     // =========================================================
     // PAGE 1: STOCK SCAN + DELETE/UNDO + MANUAL EDIT + EXPORT
     // =========================================================
-    function handleStockUpload(e) {
+    async function handleStockUpload(e) {
       const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
-        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+      e.target.value = '';
+      if (!file || !validateLargeFileSize(file)) return;
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+
+      try {
+        const rows = await readRowsFromFileLargeSafe(file, 'stock');
         const nextMap = {};
-        rows.forEach(r => {
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i];
+          if (!r || !r.length) continue;
           const isbn = cleanVal(r[0]);
-          if (!isbn || ['ISBN', 'ISBN13', 'ISBN10'].includes(isbn)) return;
+          if (!isbn || ['ISBN', 'ISBN13', 'ISBN10'].includes(isbn)) continue;
           const qty = parseInt(String(r[1] ?? '0').replace(/[^0-9-]/g, ''), 10);
           const loc = String(r[2] ?? '').trim().toUpperCase();
           const prev = getStockEntry(isbn);
@@ -1889,29 +2532,39 @@
             remark: prev.remark || '',
             updatedBy: prev.manualQty !== null ? prev.updatedBy : 'Stock Sheet'
           };
-        });
+
+          if (i > 0 && i % 30000 === 0) {
+            setUploadProgress('stock', `Processing ${i.toLocaleString()} / ${rows.length.toLocaleString()} rows...`);
+            await new Promise(res => setTimeout(res, 0));
+          }
+        }
+
+        setUploadProgress('stock', `Saving ${Object.keys(nextMap).length.toLocaleString()} ISBNs to local storage...`);
         stockMaster = nextMap;
-        stockFile = file.name;
-        localStorage.setItem(STORAGE.STOCK_MASTER, JSON.stringify(stockMaster));
-        localStorage.setItem(STORAGE.STOCK_FILE, stockFile);
+        stockFile = `${file.name} (${sizeMb} MB)`;
+        await idbSetLarge(STORAGE.STOCK_MASTER, stockMaster);
+        try { localStorage.setItem(STORAGE.STOCK_FILE, stockFile); } catch (_) {}
         renderStockHeader();
         notifyLocalPeers();
-      };
-      reader.readAsArrayBuffer(file);
-      e.target.value = '';
+        setUploadProgress('stock', `Loaded ${Object.keys(nextMap).length.toLocaleString()} ISBNs from ${file.name} (${sizeMb} MB).`);
+        setTimeout(() => setUploadProgress('stock', ''), 4500);
+      } catch (err) {
+        setUploadProgress('stock', `Upload error: ${err.message || err}`, true);
+      }
     }
 
     function renderStockHeader() {
-      document.getElementById('stockMasterCount').textContent = `${Object.keys(stockMaster).length} ISBNs`;
+      document.getElementById('stockMasterCount').textContent = `${Object.keys(stockMaster).length.toLocaleString()} ISBNs`;
       document.getElementById('stockFileLabel').textContent = stockFile;
     }
 
-    function clearStockMaster() {
+    async function clearStockMaster() {
       if (!confirm('Stock master data reset karein?')) return;
       stockMaster = {};
       stockFile = 'No stock file';
-      localStorage.removeItem(STORAGE.STOCK_MASTER);
+      await idbDeleteLarge(STORAGE.STOCK_MASTER);
       localStorage.removeItem(STORAGE.STOCK_FILE);
+      setUploadProgress('stock', '');
       renderStockHeader();
       notifyLocalPeers();
     }
@@ -2262,17 +2915,235 @@
       XLSX.writeFile(wb, `Warehouse_Audit_Logs_${new Date().toISOString().slice(0, 10)}.xlsx`);
     }
 
+    async function applyBulkStockPaste() {
+      const ta = document.getElementById('bulkStockPasteInput');
+      if (!ta || !ta.value.trim()) return alert('Pehle ISBN, Qty, aur Location lines paste karein.');
+      const lines = ta.value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const actor = currentUser ? `${currentUser.name} (${currentUser.role})` : 'Operator';
+      let updatedCount = 0;
+
+      for (const line of lines) {
+        const parts = line.includes('\t')
+          ? line.split('\t').map(p => p.trim())
+          : line.split(/[,|]/).map(p => p.trim());
+        const isbn = cleanVal(parts[0] || '');
+        if (!isbn || ['ISBN', 'ISBN13', 'ISBN10'].includes(isbn)) continue;
+
+        const qty = parseInt(String(parts[1] ?? '0').replace(/[^0-9-]/g, ''), 10);
+        const safeQty = isNaN(qty) ? 0 : Math.max(0, qty);
+        const loc = String(parts[2] ?? '').trim().toUpperCase();
+        const prev = getStockEntry(isbn);
+
+        stockMaster[isbn] = {
+          sheetQty: prev.sheetQty,
+          manualQty: safeQty,
+          location: loc || prev.location || '',
+          remark: prev.remark || 'Bulk Paste Update',
+          updatedBy: actor,
+          updatedAt: new Date().toISOString()
+        };
+
+        auditLogs.unshift({
+          isbn,
+          sheetQty: prev.sheetQty,
+          manualQty: safeQty,
+          location: loc || prev.location || '',
+          remark: 'Bulk Paste Update',
+          by: actor,
+          at: new Date().toLocaleString()
+        });
+        updatedCount++;
+      }
+
+      if (!updatedCount) return alert('Koi valid ISBN line nahi mili.');
+
+      if (stockFile === 'No stock file') stockFile = 'Manual / Bulk Pasted Stock';
+      await idbSetLarge(STORAGE.STOCK_MASTER, stockMaster);
+      localStorage.setItem(STORAGE.AUDIT_LOGS, JSON.stringify(auditLogs));
+      ta.value = '';
+      renderStockHeader();
+      renderStockScans();
+      renderAdminPanel();
+      notifyLocalPeers();
+      alert(`${updatedCount} ISBNs ka stock/location update ho gaya!`);
+    }
+
+    function parseDelimitedTextRows(rawText) {
+      const lines = String(rawText || '').split(/\r?\n/).filter(l => l.trim());
+      if (!lines.length) return [];
+      const hasTab = lines.some(l => l.includes('\t'));
+      return lines.map(l => hasTab ? l.split('\t').map(c => c.trim()) : parseCsvLineFast(l).map(c => c.trim()));
+    }
+
+    function previewPackingPasteColumns() {
+      const ta = document.getElementById('packingSheetPasteInput');
+      const box = document.getElementById('pasteColumnMapperBox');
+      if (!ta || !box) return;
+      const rows = parseDelimitedTextRows(ta.value);
+      if (!rows.length) {
+        box.classList.add('hidden');
+        return;
+      }
+
+      const maxCols = Math.max(...rows.map(r => r.length));
+      const hasHeader = document.getElementById('pasteHasHeaderChk')?.checked !== false;
+      const headerRow = hasHeader ? rows[0] : [];
+
+      const optionsHtml = Array.from({ length: maxCols }, (_, i) => {
+        const hName = hasHeader && headerRow[i] ? ` (${headerRow[i]})` : '';
+        return `<option value="${i}">Col ${i + 1}${hName}</option>`;
+      }).join('') + `<option value="-1">-- None --</option>`;
+
+      const selects = [
+        { id: 'mapColSeries', guess: ['series', 'box series', 'box no', 'box'] },
+        { id: 'mapColIsbn', guess: ['isbn', 'fnsku', 'asin', 'barcode', 'ean', 'code'] },
+        { id: 'mapColQty', guess: ['case qty', 'qty', 'quantity', 'count', 'pcs'] },
+        { id: 'mapColTitle', guess: ['title', 'book', 'name', 'item'] },
+        { id: 'mapColLoc', guess: ['location', 'loc', 'rack', 'bin', 'wh'] },
+        { id: 'mapColCheck', guess: ['check', 'col z', 'flag', 'verify'] }
+      ];
+
+      selects.forEach((sObj, fallbackIdx) => {
+        const el = document.getElementById(sObj.id);
+        if (!el) return;
+        el.innerHTML = optionsHtml;
+        let chosen = -1;
+        if (hasHeader) {
+          chosen = headerRow.findIndex(h => {
+            const lh = String(h || '').toLowerCase();
+            return sObj.guess.some(g => lh.includes(g));
+          });
+        }
+        if (chosen < 0) chosen = fallbackIdx < maxCols ? fallbackIdx : -1;
+        el.value = String(chosen);
+      });
+
+      box.classList.remove('hidden');
+    }
+
+    async function applyPastedPackingSheet() {
+      const ta = document.getElementById('packingSheetPasteInput');
+      if (!ta || !ta.value.trim()) return alert('Pehle packing sheet rows paste karein.');
+      const rows = parseDelimitedTextRows(ta.value);
+      if (!rows.length) return;
+
+      previewPackingPasteColumns();
+      const hasHeader = document.getElementById('pasteHasHeaderChk')?.checked !== false;
+      const startRow = hasHeader && rows.length > 1 ? 1 : 0;
+      const cSeries = parseInt(document.getElementById('mapColSeries').value, 10);
+      const cIsbn = parseInt(document.getElementById('mapColIsbn').value, 10);
+      const cQty = parseInt(document.getElementById('mapColQty').value, 10);
+      const cTitle = parseInt(document.getElementById('mapColTitle').value, 10);
+      const cLoc = parseInt(document.getElementById('mapColLoc').value, 10);
+      const cCheck = parseInt(document.getElementById('mapColCheck').value, 10);
+
+      const parsed = { ...boxesMap };
+      let added = 0;
+
+      for (let i = startRow; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r || !r.length) continue;
+        const series = cSeries >= 0 ? cleanVal(r[cSeries]) : '';
+        if (!series) continue;
+
+        const labelCode = cIsbn >= 0 ? cleanVal(r[cIsbn]) : '';
+        const caseQty = cQty >= 0 ? (parseInt(String(r[cQty] ?? '0').replace(/[^0-9]/g, ''), 10) || 0) : 0;
+        const title = cTitle >= 0 ? (String(r[cTitle] || '').trim() || '-') : '-';
+        const loc = cLoc >= 0 ? (String(r[cLoc] || '').trim() || '-') : '-';
+        const zRaw = cCheck >= 0 ? String(r[cCheck] ?? '').trim() : '';
+        const isCheck = ['check', 'yes', 'true', '1'].includes(zRaw.toLowerCase());
+
+        parsed[series] = {
+          series,
+          boxNo: series,
+          date: new Date().toISOString().slice(0, 10),
+          packer: currentUser ? currentUser.name : '',
+          weight: '-',
+          location: loc,
+          expectedIsbn: labelCode,
+          title,
+          author: '-',
+          caseQty,
+          colZStatus: isCheck ? 'Check' : (zRaw || 'Blank'),
+          isCheckBox: isCheck
+        };
+        added++;
+      }
+
+      if (!added) return alert('Koi valid Box Series row nahi mili.');
+
+      boxesMap = parsed;
+      fileName = 'Pasted Packing Sheet (Flexible Format)';
+      await idbSetLarge(STORAGE.BOXES, boxesMap);
+      localStorage.setItem(STORAGE.FILE, fileName);
+      ta.value = '';
+      document.getElementById('pasteColumnMapperBox').classList.add('hidden');
+      renderHeaderAndChips();
+      renderCheckStatusPage();
+      notifyLocalPeers();
+      alert(`${added} boxes packing sheet me load ho gaye!`);
+    }
+
+    window.renderWork_pdf_extractor = function(container) {
+      container.innerHTML = `
+        <div class="ui-card p-4 space-y-3 text-xs border-indigo-500/40">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <div class="font-extrabold text-sm text-white">📄 Universal PDF Data Extractor</div>
+              <div class="text-[11px] text-slate-400 font-mono">Repo: sachin-01001/Universal_Pdf_Data_Extractor • File: work/pdf_extractor.js</div>
+            </div>
+            <a href="https://github.com/sachin-01001/Universal_Pdf_Data_Extractor" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold border border-slate-700">
+              Open GitHub Repo ↗
+            </a>
+          </div>
+          <p class="text-slate-300 leading-relaxed">
+            PDF data extraction ka kaam alag module <code class="font-mono text-emerald-300">work/pdf_extractor.js</code> me connect kiya gaya hai taaki alag site open kiye bina yahin se kaam ho sake aur debugging bhi alag file me aasaan rahe.
+          </p>
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
+            <div class="text-[10px] font-bold uppercase text-amber-300">Quick Text / Invoice / Manifest Line Extractor</div>
+            <textarea id="pdfRawTextInput" rows="5" placeholder="PDF se copy kiya gaya text ya extracted lines yahan paste karein..." class="w-full inp-box p-2.5 text-xs font-mono"></textarea>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-[10px] text-slate-400">ISBNs (10/13 digit) &amp; structured lines extract karke CSV/Copy kar sakte hain.</span>
+              <button type="button" onclick="extractPdfLinesAndIsbns()" class="btn-blue px-3.5 py-1.5 rounded-lg text-xs font-extrabold text-white">
+                Extract Data
+              </button>
+            </div>
+            <pre id="pdfExtractedOutput" class="text-[11px] font-mono text-emerald-300 bg-slate-900/90 p-2.5 rounded-lg border border-slate-800 overflow-x-auto whitespace-pre-wrap">Extracted result yahan dikhega...</pre>
+          </div>
+        </div>
+      `;
+    };
+
+    function extractPdfLinesAndIsbns() {
+      const raw = document.getElementById('pdfRawTextInput')?.value || '';
+      const out = document.getElementById('pdfExtractedOutput');
+      if (!out) return;
+      if (!raw.trim()) {
+        out.textContent = 'Pehle PDF text paste karein.';
+        return;
+      }
+      const matches = raw.match(/(?:97[89][-\s]?)?(?:\d[-\s]?){9}[\dXx]/g) || [];
+      const cleaned = Array.from(new Set(matches.map(m => m.replace(/[^0-9Xx]/g, '').toUpperCase()).filter(c => c.length === 10 || c.length === 13)));
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      out.textContent = [
+        `Total Lines: ${lines.length}`,
+        `Unique ISBNs Found (${cleaned.length}): ${cleaned.join(', ') || 'None'}`,
+        '--- Cleaned Lines ---',
+        ...lines
+      ].join('\n');
+    }
+
     // =========================================================
     // PAGE 2: BOX QC LOGIC
     // =========================================================
-    function handleSheetUpload(e) {
+    async function handleSheetUpload(e) {
       const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      e.target.value = '';
+      if (!file || !validateLargeFileSize(file)) return;
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+
+      try {
+        const rows = await readRowsFromFileLargeSafe(file, 'sheet');
         if (!rows.length) return;
 
         let cDate = 0, cPacker = 1, cBoxNo = 2, cSeries = 3, cScanIsbn = 4,
@@ -2335,20 +3206,28 @@
             colZStatus: isCheck ? 'Check' : (zValRaw || 'Blank'),
             isCheckBox: isCheck
           };
+
+          if (i > 0 && i % 30000 === 0) {
+            setUploadProgress('sheet', `Processing ${i.toLocaleString()} / ${rows.length.toLocaleString()} rows...`);
+            await new Promise(res => setTimeout(res, 0));
+          }
         }
 
+        setUploadProgress('sheet', `Saving ${Object.keys(parsed).length.toLocaleString()} boxes to local storage...`);
         boxesMap = parsed;
-        fileName = file.name;
-        localStorage.setItem(STORAGE.BOXES, JSON.stringify(boxesMap));
-        localStorage.setItem(STORAGE.FILE, fileName);
+        fileName = `${file.name} (${sizeMb} MB)`;
+        await idbSetLarge(STORAGE.BOXES, boxesMap);
+        try { localStorage.setItem(STORAGE.FILE, fileName); } catch (_) {}
 
         renderHeaderAndChips();
         renderCheckStatusPage();
         notifyLocalPeers();
         document.getElementById('boxMessage').classList.add('hidden');
-      };
-      reader.readAsArrayBuffer(file);
-      e.target.value = '';
+        setUploadProgress('sheet', `Loaded ${Object.keys(parsed).length.toLocaleString()} boxes from ${file.name} (${sizeMb} MB).`);
+        setTimeout(() => setUploadProgress('sheet', ''), 4500);
+      } catch (err) {
+        setUploadProgress('sheet', `Upload error: ${err.message || err}`, true);
+      }
     }
 
     function renderHeaderAndChips() {
@@ -2957,9 +3836,11 @@
       }
     }
 
-    function clearQcData() {
+    async function clearQcData() {
       if (!confirm('Packing sheet, Box QC aur Check Status data reset karein? (Page 1 ISBN Stock data safe rahega)')) return;
+      await idbDeleteLarge(STORAGE.BOXES);
       [STORAGE.BOXES, STORAGE.FILE, STORAGE.SAVED, STORAGE.ACTIVE, STORAGE.DRAFTS].forEach(k => localStorage.removeItem(k));
+      setUploadProgress('sheet', '');
       boxesMap = {};
       fileName = 'No file uploaded';
       savedQc = {};
