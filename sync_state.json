@@ -1,5 +1,8 @@
 {
-  "room": "DEFAULT",
-  "updatedAt": "2026-12-16T00:00:00.000Z",
-  "note": "Auto-updated by Warehouse Ops & Extractor Studio"
+  "version": "complete-project-v1",
+  "sites": [
+    "amazon.in",
+    "amazon.com"
+  ],
+  "updatedAt": "2026-12-16T17:44:18.006321+00:00"
 }
