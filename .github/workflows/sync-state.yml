@@ -1,37 +1,31 @@
-name: Sync Warehouse State
-
+name: Warehouse State Sync
 on:
+  repository_dispatch:
+    types: [sync-warehouse-state]
   workflow_dispatch:
     inputs:
-      payload_b64:
-        description: 'Base64 encoded JSON state'
+      state_json:
+        description: 'Serialized JSON state'
         required: true
-        type: string
-
 permissions:
   contents: write
-
 jobs:
-  update-state:
+  write-state:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Write sync_state.json
+      - uses: actions/checkout@v4
+      - name: Update sync_state.json
         env:
-          PAYLOAD_B64: ${{ inputs.payload_b64 }}
+          DISPATCH_STATE: ${{ toJson(github.event.client_payload.state) }}
+          INPUT_STATE: ${{ github.event.inputs.state_json }}
         run: |
-          echo "$PAYLOAD_B64" | base64 -d > sync_state.json
-
-      - name: Commit and push
-        run: |
-          git config user.name "warehouse-sync-bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add sync_state.json
-          if git diff --staged --quiet; then
-            echo "No changes to commit"
+          if [ -n "$INPUT_STATE" ]; then
+            echo "$INPUT_STATE" > sync_state.json
           else
-            git commit -m "chore: sync warehouse state"
-            git push
+            echo "$DISPATCH_STATE" > sync_state.json
           fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add sync_state.json
+          git commit -m "chore: sync warehouse state" || exit 0
+          git push
