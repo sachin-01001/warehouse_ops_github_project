@@ -232,4 +232,4 @@ window.WhOps = (() => {
     exportAuditExcel, clearAuditLogs,
     toggleCam, toggleTorch, toggleSyncModal, updateSettings, pushToCloud, pullFromCloud
   };
-})();
+
