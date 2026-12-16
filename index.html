@@ -808,7 +808,6 @@
           <div class="section-site-bar">
             <label for="isbnSiteSelect">Search & Extract Site:</label>
             <select id="isbnSiteSelect">
-              <option value="both_in_then_com">amazon.in First → Then amazon.com (ISBN + Title/Author Fallback)</option>
               <option value="amazon.in">amazon.in (India - INR)</option>
               <option value="amazon.com">amazon.com (USA - USD)</option>
             </select>
@@ -1031,8 +1030,6 @@
     const DEFAULT_COLUMNS = [
       { key: 'source', label: 'Source', enabled: true },
       { key: 'isbn', label: 'ISBN', enabled: true },
-      { key: 'inIsbn', label: '.in ISBN', enabled: true },
-      { key: 'comIsbn', label: '.com ISBN', enabled: true },
       { key: 'title', label: 'Title', enabled: true },
       { key: 'author', label: 'Author', enabled: true },
       { key: 'binding', label: 'Binding', enabled: true },
@@ -2187,60 +2184,21 @@
       log('Cleared table and reset checkpoint.', 'warn');
     }
 
-    function mapRowsForExcel(rows, activeCols, isComSheet = false) {
-      return rows.map(r => {
-        const rowObj = {};
-        for (const col of activeCols) {
-          if (col.key === 'inIsbn') {
-            rowObj[col.label] = r.inIsbn || (String(r.site || '').includes('amazon.in') ? (r.isbn || '') : '');
-          } else if (col.key === 'comIsbn') {
-            rowObj[col.label] = r.comIsbn || (String(r.site || '').includes('amazon.com') ? (r.isbn || '') : '');
-          } else {
-            rowObj[col.label] = getCellValue(r, col.key);
-          }
-        }
-        if (isComSheet) {
-          rowObj['.in ISBN'] = r.inIsbn || (String(r.site || '').includes('amazon.in') ? (r.isbn || '') : '');
-          rowObj['.com ISBN'] = r.comIsbn || (String(r.site || '').includes('amazon.com') ? (r.isbn || '') : '');
-        }
-        return rowObj;
-      });
-    }
-
     function exportExcel() {
       if (!records.length) return alert('No rows to export yet.');
       const activeCols = getActiveColumns();
       if (!activeCols.length) return alert('Select at least one column before exporting.');
-
-      const inRows = records.filter(r => String(r.site || '').toLowerCase().includes('amazon.in'));
-      const comRows = records.filter(r => String(r.site || '').toLowerCase().includes('amazon.com'));
-      const otherRows = records.filter(r => {
-        const s = String(r.site || '').toLowerCase();
-        return !s.includes('amazon.in') && !s.includes('amazon.com');
+      const formatted = records.map(r => {
+        const rowObj = {};
+        for (const col of activeCols) rowObj[col.label] = getCellValue(r, col.key);
+        return rowObj;
       });
-
+      const ws = XLSX.utils.json_to_sheet(formatted);
       const wb = XLSX.utils.book_new();
-      let sheetCount = 0;
-
-      if (inRows.length) {
-        const wsIn = XLSX.utils.json_to_sheet(mapRowsForExcel(inRows, activeCols, false));
-        XLSX.utils.book_append_sheet(wb, wsIn, 'Amazon_IN');
-        sheetCount++;
-      }
-      if (comRows.length) {
-        const wsCom = XLSX.utils.json_to_sheet(mapRowsForExcel(comRows, activeCols, true));
-        XLSX.utils.book_append_sheet(wb, wsCom, 'Amazon_COM');
-        sheetCount++;
-      }
-      if (otherRows.length || !sheetCount) {
-        const wsAll = XLSX.utils.json_to_sheet(mapRowsForExcel(otherRows.length ? otherRows : records, activeCols, true));
-        XLSX.utils.book_append_sheet(wb, wsAll, 'Books_Data');
-        sheetCount++;
-      }
-
+      XLSX.utils.book_append_sheet(wb, ws, 'Books_Data');
       const stamp = new Date().toISOString().slice(0, 10);
       XLSX.writeFile(wb, 'Amazon_Books_Final_' + stamp + '.xlsx');
-      log('Exported ' + records.length + ' rows across ' + sheetCount + ' Excel sheet(s).', 'ok');
+      log('Exported ' + formatted.length + ' rows to Excel.', 'ok');
     }
 
     const savedPage = localStorage.getItem(STORAGE_PAGE_KEY);
