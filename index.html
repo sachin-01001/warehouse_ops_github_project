@@ -724,6 +724,9 @@
     <button class="wh-nav-btn" id="whNav_check_z" data-work-key="check_z" onclick="WhOps.switchMainModule('check_z')">
       🚩 Check (Col Z)
     </button>
+    <button class="wh-nav-btn" id="whNav_cloud_files" data-work-key="cloud_files" onclick="WhOps.switchMainModule('cloud_files')">
+      ☁️ Data Cloud Storage
+    </button>
     <span id="whCustomNavBtns" style="display:contents;"></span>
     <button class="wh-nav-btn wh-admin-btn" id="whNav_admin" onclick="WhOps.switchMainModule('admin')">
       👑 Admin &amp; Access
@@ -808,6 +811,7 @@
           <div class="section-site-bar">
             <label for="isbnSiteSelect">Search & Extract Site:</label>
             <select id="isbnSiteSelect">
+              <option value="both_in_then_com">amazon.in First → Then amazon.com (ISBN + Title/Author Fallback)</option>
               <option value="amazon.in">amazon.in (India - INR)</option>
               <option value="amazon.com">amazon.com (USA - USD)</option>
             </select>
@@ -1030,6 +1034,8 @@
     const DEFAULT_COLUMNS = [
       { key: 'source', label: 'Source', enabled: true },
       { key: 'isbn', label: 'ISBN', enabled: true },
+      { key: 'inIsbn', label: '.in ISBN', enabled: true },
+      { key: 'comIsbn', label: '.com ISBN', enabled: true },
       { key: 'title', label: 'Title', enabled: true },
       { key: 'author', label: 'Author', enabled: true },
       { key: 'binding', label: 'Binding', enabled: true },
@@ -2184,21 +2190,60 @@
       log('Cleared table and reset checkpoint.', 'warn');
     }
 
+    function mapRowsForExcel(rows, activeCols, isComSheet = false) {
+      return rows.map(r => {
+        const rowObj = {};
+        for (const col of activeCols) {
+          if (col.key === 'inIsbn') {
+            rowObj[col.label] = r.inIsbn || (String(r.site || '').includes('amazon.in') ? (r.isbn || '') : '');
+          } else if (col.key === 'comIsbn') {
+            rowObj[col.label] = r.comIsbn || (String(r.site || '').includes('amazon.com') ? (r.isbn || '') : '');
+          } else {
+            rowObj[col.label] = getCellValue(r, col.key);
+          }
+        }
+        if (isComSheet) {
+          rowObj['.in ISBN'] = r.inIsbn || (String(r.site || '').includes('amazon.in') ? (r.isbn || '') : '');
+          rowObj['.com ISBN'] = r.comIsbn || (String(r.site || '').includes('amazon.com') ? (r.isbn || '') : '');
+        }
+        return rowObj;
+      });
+    }
+
     function exportExcel() {
       if (!records.length) return alert('No rows to export yet.');
       const activeCols = getActiveColumns();
       if (!activeCols.length) return alert('Select at least one column before exporting.');
-      const formatted = records.map(r => {
-        const rowObj = {};
-        for (const col of activeCols) rowObj[col.label] = getCellValue(r, col.key);
-        return rowObj;
+
+      const inRows = records.filter(r => String(r.site || '').toLowerCase().includes('amazon.in'));
+      const comRows = records.filter(r => String(r.site || '').toLowerCase().includes('amazon.com'));
+      const otherRows = records.filter(r => {
+        const s = String(r.site || '').toLowerCase();
+        return !s.includes('amazon.in') && !s.includes('amazon.com');
       });
-      const ws = XLSX.utils.json_to_sheet(formatted);
+
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Books_Data');
+      let sheetCount = 0;
+
+      if (inRows.length) {
+        const wsIn = XLSX.utils.json_to_sheet(mapRowsForExcel(inRows, activeCols, false));
+        XLSX.utils.book_append_sheet(wb, wsIn, 'Amazon_IN');
+        sheetCount++;
+      }
+      if (comRows.length) {
+        const wsCom = XLSX.utils.json_to_sheet(mapRowsForExcel(comRows, activeCols, true));
+        XLSX.utils.book_append_sheet(wb, wsCom, 'Amazon_COM');
+        sheetCount++;
+      }
+      if (otherRows.length || !sheetCount) {
+        const wsAll = XLSX.utils.json_to_sheet(mapRowsForExcel(otherRows.length ? otherRows : records, activeCols, true));
+        XLSX.utils.book_append_sheet(wb, wsAll, 'Books_Data');
+        sheetCount++;
+      }
+
       const stamp = new Date().toISOString().slice(0, 10);
       XLSX.writeFile(wb, 'Amazon_Books_Final_' + stamp + '.xlsx');
-      log('Exported ' + formatted.length + ' rows to Excel.', 'ok');
+      log('Exported ' + records.length + ' rows across ' + sheetCount + ' Excel sheet(s).', 'ok');
     }
 
     const savedPage = localStorage.getItem(STORAGE_PAGE_KEY);
@@ -2476,6 +2521,52 @@
     <div id="whCheckBoxesList" class="wh-list-scroll" style="max-height:none;"></div>
   </section>
 
+
+  <!-- SECTION: DATA CLOUD STORAGE (UPLOAD & DOWNLOAD ACROSS SYSTEMS) -->
+  <section id="whSec_cloud_files" class="wh-hidden">
+    <div class="wh-card">
+      <div class="wh-between">
+        <div>
+          <strong style="font-size:1rem;">☁️ Data Cloud File Storage (Upload &amp; Download Across Any System)</strong>
+          <div style="font-size:0.78rem; color:#94a3b8;">
+            Kisi bhi file (PDF, Excel, CSV, ZIP, Image, etc.) ko upload karein aur kisi bhi laptop/phone browser se download karein.
+          </div>
+        </div>
+        <div class="wh-row">
+          <input id="whCloudSearchInput" type="text" class="wh-inp" placeholder="Search file name / note..."
+                 oninput="WhOps.renderCloudFilesList()" style="min-width:190px;" />
+          <button type="button" class="wh-btn wh-btn-blue" onclick="WhOps.refreshCloudFiles()">🔄 Refresh</button>
+        </div>
+      </div>
+
+      <form onsubmit="WhOps.handleCloudFileUpload(event)" class="wh-grid-2"
+            style="margin-top:12px; background:#060911; border:1px solid #1e293b; border-radius:10px; padding:12px;">
+        <div>
+          <label style="display:block; font-size:0.72rem; color:#38bdf8; font-weight:700; margin-bottom:4px;">SELECT FILE *</label>
+          <input id="whCloudFileInput" type="file" required class="wh-inp" style="width:100%;" />
+        </div>
+        <div>
+          <label style="display:block; font-size:0.72rem; color:#94a3b8; font-weight:700; margin-bottom:4px;">NOTE / TAG (OPTIONAL)</label>
+          <input id="whCloudFileNote" type="text" class="wh-inp" style="width:100%;" placeholder="e.g. Stock Sheet Dec 16 / PDF Batch 1" />
+        </div>
+        <div style="grid-column:1 / -1;" class="wh-between">
+          <span id="whCloudUploadStatus" style="font-size:0.78rem; color:#34d399; font-family:monospace;">
+            Backend server connected: <code id="whCloudBackendUrlLabel">http://127.0.0.1:8000</code>
+          </span>
+          <button type="submit" id="whCloudUploadBtn" class="wh-btn wh-btn-green">⬆️ Upload to Cloud Storage</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="wh-card">
+      <div class="wh-between" style="margin-bottom:10px;">
+        <strong style="font-size:0.9rem;">Stored Files (<span id="whCloudFilesCount">0</span>)</strong>
+        <span style="font-size:0.75rem; color:#94a3b8;">Room: <strong id="whCloudActiveRoom">DEFAULT</strong></span>
+      </div>
+      <div id="whCloudFilesList" class="wh-list-scroll" style="max-height:420px;"></div>
+    </div>
+  </section>
+
   <!-- SECTION: CUSTOM WORK SUBHEAD -->
   <section id="whSec_custom" class="wh-hidden">
     <div class="wh-card">
@@ -2680,7 +2771,8 @@ window.WhOps = (() => {
     { key: 'extractor', label: 'Book Extractor & USPS', file: 'builtin', desc: 'Existing ISBN, Link, PDF & USPS Tracking' },
     { key: 'packing', label: 'ISBN Packing & Stock', file: 'builtin', desc: 'Stock master, bulk paste, strict ISBN scan & manual edit' },
     { key: 'box_qc', label: 'Box QC Scanner', file: 'builtin', desc: 'Box series lookup & ISBN/FNSKU case verification' },
-    { key: 'check_z', label: 'Check (Col Z)', file: 'builtin', desc: 'Column Z flagged boxes status' }
+    { key: 'check_z', label: 'Check (Col Z)', file: 'builtin', desc: 'Column Z flagged boxes status' },
+    { key: 'cloud_files', label: 'Data Cloud Storage', file: 'builtin', desc: 'Upload files and download from any device/system' }
   ];
 
   // Default passwords: admin -> admin123 | packer1 -> 123456
@@ -2894,6 +2986,13 @@ window.WhOps = (() => {
     localStorage.setItem(STORAGE.AUTH_USERS, JSON.stringify(authUsers));
   }
 
+  function userCanUploadFiles() {
+    if (!currentUser) return false;
+    if (currentUser.role === 'ADMIN') return true;
+    const u = authUsers[currentUser.username] || currentUser;
+    return u.canUploadFiles !== false;
+  }
+
   function userCanAccessWork(key) {
     if (!currentUser) return false;
     if (currentUser.role === 'ADMIN') return true;
@@ -2928,8 +3027,8 @@ window.WhOps = (() => {
 
     const isAdmin = user.role === 'ADMIN';
     document.getElementById('whNav_admin').classList.toggle('wh-hidden', !isAdmin);
-    document.getElementById('whAdminStockControls').classList.toggle('wh-hidden', !isAdmin);
-    document.getElementById('whAdminSheetControls').classList.toggle('wh-hidden', !isAdmin);
+    document.getElementById('whAdminStockControls').classList.remove('wh-hidden');
+    document.getElementById('whAdminSheetControls').classList.remove('wh-hidden');
 
     reloadAllFromStorage();
     const savedMod = localStorage.getItem(STORAGE.MODULE) || 'extractor';
@@ -2974,14 +3073,15 @@ window.WhOps = (() => {
     existingEl.classList.add('wh-hidden');
     whRootEl.classList.remove('wh-hidden');
 
-    ['packing', 'box_qc', 'check_z', 'custom', 'admin'].forEach(s => {
+    ['packing', 'box_qc', 'check_z', 'cloud_files', 'custom', 'admin'].forEach(s => {
       const el = document.getElementById(`whSec_${s}`);
       if (el) el.classList.add('wh-hidden');
     });
 
-    if (['packing', 'box_qc', 'check_z', 'admin'].includes(modKey)) {
+    if (['packing', 'box_qc', 'check_z', 'cloud_files', 'admin'].includes(modKey)) {
       document.getElementById(`whSec_${modKey}`).classList.remove('wh-hidden');
       if (modKey === 'check_z') renderCheckStatusPage();
+      if (modKey === 'cloud_files') refreshCloudFiles();
       if (modKey === 'admin') renderAdminPanel();
     } else {
       const sub = workSubheads.find(w => w.key === modKey);
@@ -3796,7 +3896,11 @@ window.WhOps = (() => {
       box.innerHTML = `<span style="font-size:0.76rem; color:#fbbf24;">ADMIN ko sabhi modules ka full access milta hai.</span>`;
       return;
     }
-    box.innerHTML = workSubheads.map(w => `
+    box.innerHTML = `
+      <label style="font-size:0.76rem; background:#064e3b; border:1px solid #10b981; color:#a7f3d0; padding:4px 8px; border-radius:6px;">
+        <input type="checkbox" id="whNewUserCanUpload" checked /> 📤 Allow File Upload (PDF / Excel / CSV)
+      </label>
+    ` + workSubheads.map(w => `
       <label style="font-size:0.76rem; background:#0f172a; border:1px solid #334155; padding:4px 8px; border-radius:6px;">
         <input type="checkbox" class="wh-perm-chk" value="${w.key}" checked /> ${w.label}
       </label>
@@ -3813,10 +3917,13 @@ window.WhOps = (() => {
       ? ['*']
       : Array.from(document.querySelectorAll('.wh-perm-chk:checked')).map(c => c.value);
 
+    const uploadChk = document.getElementById('whNewUserCanUpload');
+    const canUploadFiles = role === 'ADMIN' ? true : (uploadChk ? uploadChk.checked : true);
     authUsers[username] = {
       username,
       name,
       role,
+      canUploadFiles,
       allowedWorks,
       passHash: await sha256(pass),
       active: true,
@@ -3892,7 +3999,7 @@ window.WhOps = (() => {
   }
 
   function renderCustomNavButtons() {
-    const builtinKeys = ['extractor', 'packing', 'box_qc', 'check_z'];
+    const builtinKeys = ['extractor', 'packing', 'box_qc', 'check_z', 'cloud_files'];
     builtinKeys.forEach(k => {
       const btn = document.getElementById(`whNav_${k}`);
       if (btn) btn.classList.toggle('wh-hidden', !userCanAccessWork(k));
@@ -4198,6 +4305,143 @@ window.WhOps = (() => {
     }
   });
 
+
+  let cloudFilesCache = [];
+
+  function getHelperApiBase() {
+    try {
+      const inp = document.getElementById('helperUrl');
+      if (inp && inp.value && inp.value.trim()) {
+        return inp.value.trim().replace(/\/+$/, '');
+      }
+    } catch (_) {}
+    return 'http://127.0.0.1:8000';
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function escapeHtmlText(str) {
+    return String(str || '').replace(/[&<>"']/g, m => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[m]));
+  }
+
+  async function refreshCloudFiles() {
+    const base = getHelperApiBase();
+    const room = (settings.room || 'DEFAULT').toUpperCase();
+    const urlLabel = document.getElementById('whCloudBackendUrlLabel');
+    const roomLabel = document.getElementById('whCloudActiveRoom');
+    if (urlLabel) urlLabel.textContent = base;
+    if (roomLabel) roomLabel.textContent = room;
+    try {
+      const res = await fetch(`${base}/api/cloud-files?room=${encodeURIComponent(room)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      cloudFilesCache = Array.isArray(data.files) ? data.files : [];
+      try { localStorage.setItem('wh_cloud_files_cache_v1', JSON.stringify(cloudFilesCache)); } catch (_) {}
+      renderCloudFilesList();
+    } catch (err) {
+      try {
+        cloudFilesCache = JSON.parse(localStorage.getItem('wh_cloud_files_cache_v1') || '[]');
+      } catch (_) {}
+      renderCloudFilesList();
+      const st = document.getElementById('whCloudUploadStatus');
+      if (st) st.textContent = `Server check (${base}): ${err.message}`;
+    }
+  }
+
+  function renderCloudFilesList() {
+    const q = ((document.getElementById('whCloudSearchInput')?.value) || '').trim().toLowerCase();
+    const listEl = document.getElementById('whCloudFilesList');
+    const cntEl = document.getElementById('whCloudFilesCount');
+    if (!listEl) return;
+
+    const items = cloudFilesCache.filter(f =>
+      !q ||
+      String(f.name || '').toLowerCase().includes(q) ||
+      String(f.note || '').toLowerCase().includes(q)
+    );
+    if (cntEl) cntEl.textContent = items.length;
+
+    if (!items.length) {
+      listEl.innerHTML = `<div style="color:#64748b; text-align:center; padding:16px;">Abhi koi file cloud storage mein upload nahi hui hai.</div>`;
+      return;
+    }
+
+    const base = getHelperApiBase();
+    listEl.innerHTML = items.map(f => {
+      const dlUrl = `${base}/api/cloud-files/${encodeURIComponent(f.id)}/download`;
+      return `
+        <div class="wh-item-row">
+          <div>
+            <strong style="font-family:monospace; color:#38bdf8;">${escapeHtmlText(f.name)}</strong>
+            <span class="wh-pill" style="margin-left:6px;">${formatBytes(f.size)}</span>
+            ${f.note ? `<span class="wh-pill" style="margin-left:4px; color:#fbbf24;">${escapeHtmlText(f.note)}</span>` : ''}
+            <div style="font-size:0.74rem; color:#94a3b8; margin-top:2px;">
+              By: ${escapeHtmlText(f.uploaded_by || 'Operator')} • ${escapeHtmlText(String(f.uploaded_at || '').replace('T', ' ').slice(0, 19))}
+            </div>
+          </div>
+          <div class="wh-row">
+            <a class="wh-btn wh-btn-blue" href="${dlUrl}" download="${escapeHtmlText(f.name)}" target="_blank" rel="noopener">⬇️ Download</a>
+            <button type="button" class="wh-btn wh-btn-red" onclick="WhOps.deleteCloudFile('${escapeHtmlText(f.id)}')">🗑️</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function handleCloudFileUpload(e) {
+    e.preventDefault();
+    const fileInput = document.getElementById('whCloudFileInput');
+    const noteInput = document.getElementById('whCloudFileNote');
+    const statusEl = document.getElementById('whCloudUploadStatus');
+    const btn = document.getElementById('whCloudUploadBtn');
+    const file = fileInput?.files?.[0];
+    if (!file) return alert('Pehle ek file select karein.');
+
+    const base = getHelperApiBase();
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('room', (settings.room || 'DEFAULT').toUpperCase());
+    fd.append('uploaded_by', currentUser ? `${currentUser.name} (${currentUser.role})` : 'Operator');
+    fd.append('note', (noteInput?.value || '').trim());
+
+    if (btn) btn.disabled = true;
+    if (statusEl) statusEl.textContent = `Uploading ${file.name}...`;
+
+    try {
+      const res = await fetch(`${base}/api/cloud-files/upload`, { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (fileInput) fileInput.value = '';
+      if (noteInput) noteInput.value = '';
+      if (statusEl) statusEl.textContent = `Uploaded ✓ ${file.name} (${formatBytes(file.size)})`;
+      await refreshCloudFiles();
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `Upload failed: ${err.message}`;
+      alert('Cloud file upload failed: ' + err.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function deleteCloudFile(fileId) {
+    if (!confirm('Is file ko cloud storage se delete karna hai?')) return;
+    const base = getHelperApiBase();
+    try {
+      const res = await fetch(`${base}/api/cloud-files/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await refreshCloudFiles();
+    } catch (err) {
+      alert('Delete failed: ' + err.message);
+    }
+  }
+
   return {
     handleLogin, logoutUser, switchMainModule,
     handleStockUpload, clearStockMaster, applyBulkStockPaste, handleStockManual,
@@ -4210,6 +4454,7 @@ window.WhOps = (() => {
     renderNewUserWorkPermissions, handleCreateUser, toggleUserStatus, deleteUserAccount,
     handleAddWorkSubhead, removeWorkSubhead, downloadStarterWorkTemplate,
     exportAuditExcel, clearAuditLogs,
+    refreshCloudFiles, renderCloudFilesList, handleCloudFileUpload, deleteCloudFile,
     toggleCam, toggleTorch, toggleSyncModal, updateSettings, pushToCloud, pullFromCloud
   };
 })();
