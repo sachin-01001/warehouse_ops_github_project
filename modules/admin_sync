@@ -1,0 +1,70 @@
+// modules/admin_sync.js
+window.WhOps = (() => {
+  const SECTIONS = ['extractor', 'packing', 'box_qc', 'check_z', 'admin'];
+
+  async function handleLogin(event) {
+    if (event && typeof event.preventDefault === 'function') event.preventDefault();
+    if (window.DirectLogin && typeof window.DirectLogin.submit === 'function') return window.DirectLogin.submit(event);
+    return false;
+  }
+
+  function logout() {
+    if (window.StandaloneAuth && typeof window.StandaloneAuth.logout === 'function') window.StandaloneAuth.logout();
+    const gate = document.getElementById('whAuthGate');
+    if (gate) { gate.classList.remove('wh-hidden'); gate.style.display = 'flex'; }
+    const shell = document.getElementById('whAppShell');
+    if (shell) shell.classList.add('wh-hidden');
+  }
+
+  function applyRolePermissions(session) {
+    const isAdmin = session && session.role === 'ADMIN';
+    const adminBtn = document.getElementById('whNavAdminBtn');
+    if (adminBtn) adminBtn.style.display = isAdmin ? '' : 'none';
+  }
+
+  function switchMainModule(modKey) {
+    const session = window.currentUser;
+    if (modKey === 'admin' && (!session || session.role !== 'ADMIN')) {
+      modKey = 'extractor';
+    }
+    const key = SECTIONS.includes(modKey) ? modKey : 'extractor';
+    for (const k of SECTIONS) {
+      const sec = document.getElementById('whSec_' + k);
+      if (sec) sec.classList.toggle('wh-hidden', k !== key);
+    }
+    if (key === 'admin') renderUsersTable();
+  }
+
+  async function createUser() {
+    const session = window.currentUser;
+    if (!session || session.role !== 'ADMIN') return alert('Admin only.');
+    const u = (document.getElementById('newUserId')?.value || '').trim().toLowerCase();
+    const p = document.getElementById('newUserPass')?.value || '';
+    const role = document.getElementById('newUserRole')?.value || 'OPERATOR';
+    if (!u || !p) return alert('Enter new User ID and Password.');
+    const users = await window.StandaloneAuth.ensureUsersLoaded();
+    users[u] = {
+      username: u,
+      name: u,
+      role,
+      allowedSections: role === 'ADMIN' ? SECTIONS : ['extractor', 'packing', 'box_qc', 'check_z'],
+      passHash: await window.StandaloneAuth.sha256Hex(p),
+      active: true
+    };
+    localStorage.setItem(window.StandaloneAuth.USERS_KEY, JSON.stringify(users));
+    document.getElementById('newUserId').value = '';
+    document.getElementById('newUserPass').value = '';
+    renderUsersTable();
+  }
+
+  async function renderUsersTable() {
+    const body = document.getElementById('adminUsersBody');
+    if (!body || !window.StandaloneAuth) return;
+    const users = await window.StandaloneAuth.ensureUsersLoaded();
+    body.innerHTML = Object.values(users).map((usr, i) => `
+      <tr><td>${i + 1}</td><td>${usr.username}</td><td>${usr.role}</td><td>${usr.active !== false ? 'ACTIVE' : 'DISABLED'}</td></tr>
+    `).join('');
+  }
+
+  return { SECTIONS, handleLogin, logout, applyRolePermissions, switchMainModule, createUser, renderUsersTable };
+})();
