@@ -26,6 +26,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+BASE_DIR = Path(__file__).resolve().parent
 CHECKPOINT_FILE = Path(__file__).resolve().parent / "progress_checkpoint.json"
 
 LIVE_STATE: Dict[str, Any] = {
@@ -815,205 +816,11 @@ async def find_next_page_url(page: Page, current_url: str) -> Optional[str]:
     return None
 
 
-async def _extract_bindings_for_isbn_on_page(page: Page, target_isbn: str, domain: str, source_label: str) -> tuple[List[Dict[str, Any]], str, str, str]:
-    """
-    Extracts matching/allowed binding rows on the currently loaded product page.
-    Returns (rows, found_title, found_author, found_binding).
-    """
-    rows: List[Dict[str, Any]] = []
-    found_title = ""
-    found_author = ""
-    found_binding = ""
-
-    binding_urls = await collect_all_binding_urls(page, domain)
-    matched: Optional[Dict[str, Any]] = None
-    allowed_candidates: List[Dict[str, Any]] = []
-
-    for b_idx, b_url in enumerate(binding_urls):
-        if b_idx > 0 and b_url != page.url:
-            moved = await safe_goto(page, b_url)
-            if not moved:
-                continue
-            await human_delay(1.0, 2.0)
-        details = await extract_product_page_details(page, domain, source_label)
-        if details.get("_skip_binding"):
-            continue
-        details.pop("_skip_binding", None)
-        if details.get("title") or details.get("isbn"):
-            allowed_candidates.append(details)
-        page_html_has_isbn = False
-        try:
-            body_txt = await page.inner_text("body")
-            cleaned_body = re.sub(r"[- ]", "", body_txt or "")
-            page_html_has_isbn = target_isbn in cleaned_body
-        except Exception:
-            page_html_has_isbn = False
-        if clean_isbn(details.get("isbn", "")) == target_isbn or page_html_has_isbn:
-            details["isbn"] = clean_isbn(details.get("isbn", "")) or target_isbn
-            matched = details
-            break
-
-    if matched:
-        rows = [matched]
-    elif allowed_candidates:
-        fallback_b = allowed_candidates[0]
-        fallback_b["isbn"] = fallback_b.get("isbn") or target_isbn
-        rows = [fallback_b]
-
-    for r in rows:
-        if not found_title and r.get("title") and not str(r.get("title")).startswith(("Not Found", "Blocked", "No ", "Error")):
-            found_title = str(r.get("title")).strip()
-        if not found_author and r.get("author"):
-            found_author = str(r.get("author")).strip()
-        if not found_binding and r.get("binding"):
-            found_binding = str(r.get("binding")).strip()
-
-    return rows, found_title, found_author, found_binding
-
-
-async def _scrape_single_isbn_on_domain(page: Page, target_isbn: str, domain: str, source_label: str) -> tuple[List[Dict[str, Any]], bool, str, str, str]:
-    """
-    Searches target_isbn on `domain`.
-    Returns (rows, found_direct, title, author, binding).
-    """
-    prod_url = await search_amazon_and_get_first_product(page, target_isbn, domain)
-    if not prod_url:
-        return [{
-            "source": source_label,
-            "isbn": target_isbn,
-            "title": "Not Found on " + domain,
-            "site": domain,
-        }], False, "", "", ""
-
-    ok = await safe_goto(page, prod_url)
-    if not ok:
-        return [{
-            "source": source_label,
-            "isbn": target_isbn,
-            "title": "Blocked / Retry Later",
-            "site": domain,
-        }], False, "", "", ""
-
-    await human_delay(1.2, 2.5)
-    rows, f_title, f_author, f_binding = await _extract_bindings_for_isbn_on_page(page, target_isbn, domain, source_label)
-    if rows:
-        return rows, True, f_title, f_author, f_binding
-
-    return [{
-        "source": source_label,
-        "isbn": target_isbn,
-        "title": "No Kindle/Paperback/Hardcover (Non-Large Print)",
-        "site": domain,
-    }], False, f_title, f_author, f_binding
-
-
-async def _scrape_com_with_title_author_fallback(
-    page: Page,
-    in_isbn: str,
-    in_title: str,
-    in_author: str,
-    in_binding: str,
-    source_label: str,
-) -> List[Dict[str, Any]]:
-    """
-    Searches `in_isbn` on amazon.com first; if not found, searches `in_title + in_author` on amazon.com,
-    matches binding if available, and attaches both `inIsbn` and `comIsbn`.
-    """
-    com_domain = "amazon.com"
-    com_rows, found_direct, _, _, _ = await _scrape_single_isbn_on_domain(page, in_isbn, com_domain, source_label)
-    if found_direct:
-        for r in com_rows:
-            c_isbn = clean_isbn(r.get("isbn", "")) or in_isbn
-            r["inIsbn"] = in_isbn
-            r["comIsbn"] = c_isbn
-            r["isbn"] = c_isbn
-            r["site"] = com_domain
-        return com_rows
-
-    if not in_title:
-        for r in com_rows:
-            r["inIsbn"] = in_isbn
-            r["comIsbn"] = ""
-            r["site"] = com_domain
-        return com_rows
-
-    query = f"{in_title} {in_author}".strip()
-    prod_url = await search_amazon_and_get_first_product(page, query, com_domain)
-    if not prod_url:
-        return [{
-            "source": source_label,
-            "isbn": in_isbn,
-            "inIsbn": in_isbn,
-            "comIsbn": "",
-            "title": f"Not Found on {com_domain} (Query: {query[:60]})",
-            "author": in_author,
-            "binding": in_binding,
-            "site": com_domain,
-        }]
-
-    ok = await safe_goto(page, prod_url)
-    if not ok:
-        return [{
-            "source": source_label,
-            "isbn": in_isbn,
-            "inIsbn": in_isbn,
-            "comIsbn": "",
-            "title": "Blocked / Retry Later",
-            "author": in_author,
-            "binding": in_binding,
-            "site": com_domain,
-        }]
-
-    await human_delay(1.2, 2.5)
-    binding_urls = await collect_all_binding_urls(page, com_domain)
-    candidates: List[Dict[str, Any]] = []
-    for b_idx, b_url in enumerate(binding_urls):
-        if b_idx > 0 and b_url != page.url:
-            moved = await safe_goto(page, b_url)
-            if not moved:
-                continue
-            await human_delay(1.0, 2.0)
-        details = await extract_product_page_details(page, com_domain, source_label)
-        if details.get("_skip_binding"):
-            continue
-        details.pop("_skip_binding", None)
-        if details.get("title") or details.get("isbn"):
-            candidates.append(details)
-
-    if not candidates:
-        return [{
-            "source": source_label,
-            "isbn": in_isbn,
-            "inIsbn": in_isbn,
-            "comIsbn": "",
-            "title": "No Kindle/Paperback/Hardcover (Non-Large Print)",
-            "author": in_author,
-            "binding": in_binding,
-            "site": com_domain,
-        }]
-
-    chosen = candidates[0]
-    if in_binding:
-        target_b = in_binding.strip().lower()
-        matched_b = next((c for c in candidates if (c.get("binding") or "").strip().lower() == target_b), None)
-        if matched_b:
-            chosen = matched_b
-
-    c_isbn = clean_isbn(chosen.get("isbn", ""))
-    chosen["inIsbn"] = in_isbn
-    chosen["comIsbn"] = c_isbn
-    chosen["isbn"] = c_isbn or in_isbn
-    chosen["site"] = com_domain
-    return [chosen]
-
 @app.post("/api/process-isbns")
 async def process_isbns(req: IsbnRequest):
     cp = load_checkpoint()
     completed = set(cp.get("completed_keys", [])) if req.resume else set()
     output_rows: List[Dict[str, Any]] = list(cp.get("rows", [])) if req.resume else []
-
-    chain_mode = (req.domain or "").strip().lower() in ("both_in_then_com", "in_then_com", "amazon.in+amazon.com")
-    base_domain = "amazon.in" if chain_mode else (req.domain or "amazon.in")
 
     pending_isbns = []
     for raw_isbn in req.isbns:
@@ -1033,7 +840,7 @@ async def process_isbns(req: IsbnRequest):
         return {"results": output_rows}
 
     async with async_playwright() as pw:
-        browser, context, is_persistent = await open_real_browser(pw, req.browser_channel, base_domain)
+        browser, context, is_persistent = await open_real_browser(pw, req.browser_channel, req.domain)
         page = await context.new_page()
 
         try:
@@ -1042,34 +849,75 @@ async def process_isbns(req: IsbnRequest):
                 if idx > 0:
                     await human_delay(2.0, 6.0)
 
-                source_label = "isbn working"
+                source_label = ""
                 item_rows: List[Dict[str, Any]] = []
                 try:
-                    in_rows, _, f_title, f_author, f_binding = await _scrape_single_isbn_on_domain(page, target_isbn, base_domain, source_label)
-                    for r in in_rows:
-                        r["inIsbn"] = target_isbn
-                        if not r.get("comIsbn"):
-                            r["comIsbn"] = ""
-                    item_rows.extend(in_rows)
+                    prod_url = await search_amazon_and_get_first_product(page, target_isbn, req.domain)
+                    if not prod_url:
+                        item_rows = [{
+                            "source": source_label,
+                            "isbn": target_isbn,
+                            "title": "Not Found on " + req.domain,
+                            "site": req.domain,
+                        }]
+                    else:
+                        ok = await safe_goto(page, prod_url)
+                        if not ok:
+                            item_rows = [{
+                                "source": source_label,
+                                "isbn": target_isbn,
+                                "title": "Blocked / Retry Later",
+                                "site": req.domain,
+                            }]
+                        else:
+                            await human_delay(1.2, 2.5)
+                            binding_urls = await collect_all_binding_urls(page, req.domain)
+                            matched = None
+                            allowed_candidates = []
+                            for b_idx, b_url in enumerate(binding_urls):
+                                if b_idx > 0 and b_url != page.url:
+                                    moved = await safe_goto(page, b_url)
+                                    if not moved:
+                                        continue
+                                    await human_delay(1.0, 2.0)
+                                details = await extract_product_page_details(page, req.domain, source_label)
+                                if details.get("_skip_binding"):
+                                    continue
+                                details.pop("_skip_binding", None)
+                                if details.get("title") or details.get("isbn"):
+                                    allowed_candidates.append(details)
+                                page_html_has_isbn = False
+                                try:
+                                    body_txt = await page.inner_text("body")
+                                    cleaned_body = re.sub(r"[- ]", "", body_txt or "")
+                                    page_html_has_isbn = target_isbn in cleaned_body
+                                except Exception:
+                                    page_html_has_isbn = False
+                                if clean_isbn(details.get("isbn", "")) == target_isbn or page_html_has_isbn:
+                                    details["isbn"] = clean_isbn(details.get("isbn", "")) or target_isbn
+                                    matched = details
+                                    break
 
-                    if chain_mode:
-                        await human_delay(1.5, 3.5)
-                        com_rows = await _scrape_com_with_title_author_fallback(
-                            page,
-                            in_isbn=target_isbn,
-                            in_title=f_title,
-                            in_author=f_author,
-                            in_binding=f_binding,
-                            source_label=source_label,
-                        )
-                        item_rows.extend(com_rows)
+                            if matched:
+                                item_rows = [matched]
+                            elif allowed_candidates:
+                                fallback_b = allowed_candidates[0]
+                                fallback_b["isbn"] = fallback_b.get("isbn") or target_isbn
+                                item_rows = [fallback_b]
+                            else:
+                                item_rows = [{
+                                    "source": source_label,
+                                    "isbn": target_isbn,
+                                    "title": "No Kindle/Paperback/Hardcover (Non-Large Print)",
+                                    "site": req.domain,
+                                }]
 
                     record_item_in_checkpoint(cp, item_key, item_rows)
                     output_rows.extend(item_rows)
                     set_live_progress(f"ISBN Queue ({req.domain})", idx + 1, total_count, f"Done: {target_isbn}", True, item_rows)
                 except Exception as e:
                     await human_delay(2.0, 6.0)
-                    err_rows = [{"source": source_label, "isbn": target_isbn, "inIsbn": target_isbn, "comIsbn": "", "title": f"Error: {str(e)[:60]}", "site": base_domain}]
+                    err_rows = [{"source": source_label, "isbn": target_isbn, "title": f"Error: {str(e)[:60]}", "site": req.domain}]
                     record_item_in_checkpoint(cp, item_key, err_rows)
                     output_rows.extend(err_rows)
                     set_live_progress(f"ISBN Queue ({req.domain})", idx + 1, total_count, f"Error on {target_isbn}", True, err_rows)
@@ -1120,7 +968,7 @@ async def process_title_author(req: TitleAuthorRequest):
                 if idx > 0:
                     await human_delay(2.0, 6.0)
 
-                source_label = "title author work"
+                source_label = ""
                 item_rows: List[Dict[str, Any]] = []
                 try:
                     prod_url = await search_amazon_and_get_first_product(page, query, req.domain)
@@ -1280,7 +1128,7 @@ async def process_links(req: LinkRequest):
 
         try:
             for l_idx, link in enumerate(req.links):
-                source_label = "link working"
+                source_label = ""
                 link_domain = resolve_target_domain_for_link(link, req.site_mode, req.domain)
                 set_live_progress(f"Harvesting Link ({link_domain})", l_idx, total_links, link[:70], True)
                 try:
@@ -1671,7 +1519,7 @@ async def extract_usps_statuses_from_tab(page: Page, chunk_ids: List[str]) -> Li
                 err_msg = f"Slow/Timeout after retries ({str(e)[:60]})"
                 return [
                     {
-                        "source": "usps tracking",
+                        "source": "",
                         "trackingId": tid,
                         "status": err_msg,
                         "deliveryDate": "",
@@ -1735,7 +1583,7 @@ async def extract_usps_statuses_from_tab(page: Page, chunk_ids: List[str]) -> Li
             matched_status = "Pending / Slow Response"
 
         rows.append({
-            "source": "usps tracking",
+            "source": "",
             "trackingId": tid,
             "status": matched_status,
             "deliveryDate": matched_date,
@@ -1840,6 +1688,413 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi import UploadFile, File, Form
 import uuid
 import json as _json
+
+
+# ============================================================
+# DATA CLOUD STORAGE & GOOGLE DRIVE LOCAL FOLDER BACKUP
+# ============================================================
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi import UploadFile, File, Form
+import uuid
+import shutil
+import zipfile as _zipfile
+import json as _json
+
+CLOUD_STORAGE_DIR = BASE_DIR / "cloud_storage_files"
+CLOUD_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+CLOUD_INDEX_FILE = CLOUD_STORAGE_DIR / "index.json"
+BACKUP_CONFIG_FILE = CLOUD_STORAGE_DIR / "backup_config.json"
+
+
+def _load_cloud_files_index() -> List[Dict[str, Any]]:
+    if not CLOUD_INDEX_FILE.exists():
+        return []
+    try:
+        data = _json.loads(CLOUD_INDEX_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_cloud_files_index(items: List[Dict[str, Any]]):
+    tmp_path = CLOUD_INDEX_FILE.with_suffix(".tmp")
+    tmp_path.write_text(_json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp_path, CLOUD_INDEX_FILE)
+
+
+def _get_drive_backup_dir() -> Optional[Path]:
+    if not BACKUP_CONFIG_FILE.exists():
+        return None
+    try:
+        cfg = _json.loads(BACKUP_CONFIG_FILE.read_text(encoding="utf-8"))
+        p = (cfg.get("gdrive_backup_path") or "").strip()
+        return Path(p) if p else None
+    except Exception:
+        return None
+
+
+def _mirror_to_gdrive_folder(local_file: Path, subfolder: str = "files") -> Optional[str]:
+    gdrive_root = _get_drive_backup_dir()
+    if not gdrive_root:
+        return None
+    try:
+        target_dir = gdrive_root / subfolder
+        target_dir.mkdir(parents=True, exist_ok=True)
+        dest = target_dir / local_file.name
+        shutil.copy2(local_file, dest)
+        return str(dest)
+    except Exception as exc:
+        return f"Mirror warning: {exc}"
+
+
+@app.get("/api/cloud-backup/config")
+async def get_cloud_backup_config():
+    gdrive_root = _get_drive_backup_dir()
+    return {
+        "gdrive_backup_path": str(gdrive_root) if gdrive_root else "",
+        "cloud_storage_dir": str(CLOUD_STORAGE_DIR),
+    }
+
+
+@app.post("/api/cloud-backup/config")
+async def set_cloud_backup_config(payload: Dict[str, Any]):
+    gdrive_path = str(payload.get("gdrive_backup_path") or "").strip()
+    if gdrive_path:
+        Path(gdrive_path).mkdir(parents=True, exist_ok=True)
+    BACKUP_CONFIG_FILE.write_text(
+        _json.dumps({"gdrive_backup_path": gdrive_path}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return {"saved": True, "gdrive_backup_path": gdrive_path}
+
+
+@app.post("/api/cloud-backup/snapshot")
+async def create_full_backup_snapshot(
+    room: str = Form("DEFAULT"),
+    created_by: str = Form("Operator"),
+    state_json: str = Form(""),
+):
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    file_id = uuid.uuid4().hex[:10]
+    zip_name = f"Backup_{room}_{stamp}_{file_id}.zip"
+    zip_path = CLOUD_STORAGE_DIR / zip_name
+
+    with _zipfile.ZipFile(zip_path, "w", _zipfile.ZIP_DEFLATED) as zf:
+        if state_json.strip():
+            zf.writestr("workspace_state_snapshot.json", state_json)
+        if CHECKPOINT_FILE.exists():
+            zf.write(CHECKPOINT_FILE, arcname="progress_checkpoint.json")
+        if CLOUD_INDEX_FILE.exists():
+            zf.write(CLOUD_INDEX_FILE, arcname="cloud_files_index.json")
+        for f in CLOUD_STORAGE_DIR.iterdir():
+            if f.is_file() and not f.name.startswith("Backup_") and f.name != "backup_config.json":
+                zf.write(f, arcname=f"stored_files/{f.name}")
+
+    gdrive_copy = _mirror_to_gdrive_folder(zip_path, subfolder="snapshots")
+    note_txt = "Full Data Backup Snapshot"
+    if gdrive_copy and not str(gdrive_copy).startswith("Mirror warning"):
+        note_txt += " • Synced to Google Drive Folder"
+
+    entry = {
+        "id": file_id,
+        "name": zip_name,
+        "stored_name": zip_name,
+        "size": zip_path.stat().st_size,
+        "content_type": "application/zip",
+        "room": (room or "DEFAULT").strip().upper(),
+        "uploaded_by": (created_by or "Operator").strip(),
+        "note": note_txt,
+        "uploaded_at": datetime.now().isoformat(),
+    }
+    items = _load_cloud_files_index()
+    items.insert(0, entry)
+    _save_cloud_files_index(items)
+    return {"file": entry, "gdrive_mirror": gdrive_copy}
+
+
+@app.get("/api/cloud-files")
+async def list_cloud_files(room: str = "DEFAULT", q: str = ""):
+    room_norm = (room or "DEFAULT").strip().upper()
+    query_norm = (q or "").strip().lower()
+    items = _load_cloud_files_index()
+    filtered = [
+        it for it in items
+        if (it.get("room", "DEFAULT").upper() == room_norm)
+        and (not query_norm or query_norm in str(it.get("name", "")).lower() or query_norm in str(it.get("note", "")).lower())
+    ]
+    return {"room": room_norm, "files": filtered}
+
+
+@app.post("/api/cloud-files/upload")
+async def upload_cloud_file(
+    file: UploadFile = File(...),
+    room: str = Form("DEFAULT"),
+    uploaded_by: str = Form("Operator"),
+    note: str = Form(""),
+):
+    if not file or not file.filename:
+        return JSONResponse(status_code=400, content={"error": "No file provided"})
+    safe_name = os.path.basename(file.filename)
+    file_id = uuid.uuid4().hex[:12]
+    stored_name = f"{file_id}_{safe_name}"
+    dest_path = CLOUD_STORAGE_DIR / stored_name
+
+    content_bytes = await file.read()
+    dest_path.write_bytes(content_bytes)
+    gdrive_copy = _mirror_to_gdrive_folder(dest_path, subfolder="files")
+
+    entry = {
+        "id": file_id,
+        "name": safe_name,
+        "stored_name": stored_name,
+        "size": len(content_bytes),
+        "content_type": file.content_type or "application/octet-stream",
+        "room": (room or "DEFAULT").strip().upper(),
+        "uploaded_by": (uploaded_by or "Operator").strip(),
+        "note": (note or "").strip(),
+        "uploaded_at": datetime.now().isoformat(),
+    }
+    items = _load_cloud_files_index()
+    items.insert(0, entry)
+    _save_cloud_files_index(items)
+    return {"file": entry, "gdrive_mirror": gdrive_copy}
+
+
+@app.get("/api/cloud-files/{file_id}/download")
+async def download_cloud_file(file_id: str):
+    items = _load_cloud_files_index()
+    entry = next((it for it in items if it.get("id") == file_id), None)
+    if not entry:
+        return JSONResponse(status_code=404, content={"error": "File not found"})
+    file_path = CLOUD_STORAGE_DIR / entry.get("stored_name", "")
+    if not file_path.exists():
+        return JSONResponse(status_code=404, content={"error": "File missing on disk"})
+    return FileResponse(
+        path=str(file_path),
+        filename=entry.get("name", file_path.name),
+        media_type=entry.get("content_type", "application/octet-stream"),
+    )
+
+
+@app.delete("/api/cloud-files/{file_id}")
+async def delete_cloud_file(file_id: str):
+    items = _load_cloud_files_index()
+    entry = next((it for it in items if it.get("id") == file_id), None)
+    if not entry:
+        return JSONResponse(status_code=404, content={"error": "File not found"})
+    file_path = CLOUD_STORAGE_DIR / entry.get("stored_name", "")
+    if file_path.exists():
+        file_path.unlink()
+    remaining = [it for it in items if it.get("id") != file_id]
+    _save_cloud_files_index(remaining)
+    return {"deleted": file_id}
+
+
+
+# ============================================================
+# REAL GOOGLE DRIVE API v3 (OAuth 2.0) INTEGRATION
+# ============================================================
+GDRIVE_SCOPES = ["https://www.googleapis.com/auth/drive.file"]
+GDRIVE_CREDENTIALS_FILE = CLOUD_STORAGE_DIR / "credentials.json"
+GDRIVE_TOKEN_FILE = CLOUD_STORAGE_DIR / "token.json"
+GDRIVE_FOLDER_NAME = "BookExtractor_Backups"
+
+
+def _get_gdrive_service():
+    """Returns authenticated Google Drive v3 service or None if not connected."""
+    try:
+        from google.oauth2.credentials import Credentials
+        from google.auth.transport.requests import Request
+        from googleapiclient.discovery import build
+    except ImportError:
+        raise RuntimeError(
+            "Google Drive libraries installed nahi hain. "
+            "Run: pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib"
+        )
+
+    creds = None
+    if GDRIVE_TOKEN_FILE.exists():
+        creds = Credentials.from_authorized_user_file(str(GDRIVE_TOKEN_FILE), GDRIVE_SCOPES)
+    if not creds or not creds.valid:
+        if creds and creds.expired and creds.refresh_token:
+            creds.refresh(Request())
+            GDRIVE_TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+        else:
+            return None
+    return build("drive", "v3", credentials=creds)
+
+
+def _get_or_create_gdrive_folder(service, folder_name: str = GDRIVE_FOLDER_NAME) -> str:
+    query = (
+        f"name = '{folder_name}' and "
+        "mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+    )
+    res = service.files().list(q=query, spaces="drive", fields="files(id, name)", pageSize=5).execute()
+    files = res.get("files", [])
+    if files:
+        return files[0]["id"]
+    meta = {
+        "name": folder_name,
+        "mimeType": "application/vnd.google-apps.folder",
+    }
+    created = service.files().create(body=meta, fields="id").execute()
+    return created["id"]
+
+
+def _upload_file_to_gdrive_api(local_path: Path, mime_type: str = "application/octet-stream") -> Optional[Dict[str, str]]:
+    """Uploads a local file directly to the user's Google Drive using Drive API v3."""
+    try:
+        service = _get_gdrive_service()
+        if not service:
+            return None
+        from googleapiclient.http import MediaFileUpload
+        folder_id = _get_or_create_gdrive_folder(service, GDRIVE_FOLDER_NAME)
+        media = MediaFileUpload(str(local_path), mimetype=mime_type, resumable=True)
+        meta = {"name": local_path.name, "parents": [folder_id]}
+        uploaded = service.files().create(
+            body=meta,
+            media_body=media,
+            fields="id, name, webViewLink",
+        ).execute()
+        return {
+            "id": uploaded.get("id", ""),
+            "name": uploaded.get("name", local_path.name),
+            "webViewLink": uploaded.get("webViewLink", ""),
+        }
+    except Exception as exc:
+        return {"error": str(exc)}
+
+
+@app.get("/api/gdrive-api/status")
+async def gdrive_api_status():
+    has_creds = GDRIVE_CREDENTIALS_FILE.exists()
+    connected = False
+    account_email = ""
+    error_msg = ""
+    if GDRIVE_TOKEN_FILE.exists():
+        try:
+            service = _get_gdrive_service()
+            if service:
+                about = service.about().get(fields="user(emailAddress,displayName)").execute()
+                user = about.get("user", {})
+                connected = True
+                account_email = user.get("emailAddress", "")
+        except Exception as exc:
+            error_msg = str(exc)
+    return {
+        "has_credentials_json": has_creds,
+        "connected": connected,
+        "email": account_email,
+        "folder_name": GDRIVE_FOLDER_NAME,
+        "error": error_msg,
+    }
+
+
+@app.post("/api/gdrive-api/upload-credentials")
+async def gdrive_api_upload_credentials(file: UploadFile = File(...)):
+    if not file or not file.filename.endswith(".json"):
+        return JSONResponse(status_code=400, content={"error": "Valid credentials.json file upload karein."})
+    content = await file.read()
+    try:
+        parsed = _json.loads(content.decode("utf-8"))
+        if "installed" not in parsed and "web" not in parsed:
+            return JSONResponse(status_code=400, content={"error": "Invalid OAuth client credentials.json format."})
+    except Exception as exc:
+        return JSONResponse(status_code=400, content={"error": f"JSON parse error: {exc}"})
+    GDRIVE_CREDENTIALS_FILE.write_bytes(content)
+    return {"saved": True, "filename": file.filename}
+
+
+@app.post("/api/gdrive-api/connect")
+async def gdrive_api_connect():
+    if not GDRIVE_CREDENTIALS_FILE.exists():
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Pehle Google Cloud Console se download ki gayi credentials.json upload karein."},
+        )
+    try:
+        from google_auth_oauthlib.flow import InstalledAppFlow
+    except ImportError:
+        return JSONResponse(
+            status_code=500,
+            content={"error": "Run: pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib"},
+        )
+    try:
+        flow = InstalledAppFlow.from_client_secrets_file(str(GDRIVE_CREDENTIALS_FILE), GDRIVE_SCOPES)
+        creds = flow.run_local_server(port=0)
+        GDRIVE_TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+        service = _get_gdrive_service()
+        about = service.about().get(fields="user(emailAddress,displayName)").execute()
+        email = about.get("user", {}).get("emailAddress", "")
+        return {"connected": True, "email": email, "folder_name": GDRIVE_FOLDER_NAME}
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"error": str(exc)})
+
+
+@app.post("/api/gdrive-api/disconnect")
+async def gdrive_api_disconnect():
+    if GDRIVE_TOKEN_FILE.exists():
+        GDRIVE_TOKEN_FILE.unlink()
+    return {"connected": False}
+
+
+@app.get("/api/gdrive-api/files")
+async def gdrive_api_list_files():
+    try:
+        service = _get_gdrive_service()
+        if not service:
+            return JSONResponse(status_code=401, content={"error": "Google Drive connected nahi hai."})
+        folder_id = _get_or_create_gdrive_folder(service, GDRIVE_FOLDER_NAME)
+        res = service.files().list(
+            q=f"'{folder_id}' in parents and trashed = false",
+            fields="files(id, name, size, modifiedTime, webViewLink)",
+            orderBy="modifiedTime desc",
+            pageSize=50,
+        ).execute()
+        return {"folder_name": GDRIVE_FOLDER_NAME, "files": res.get("files", [])}
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"error": str(exc)})
+
+
+@app.post("/api/gdrive-api/backup-now")
+async def gdrive_api_backup_now(
+    room: str = Form("DEFAULT"),
+    created_by: str = Form("Operator"),
+    state_json: str = Form(""),
+):
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    file_id = uuid.uuid4().hex[:10]
+    zip_name = f"Backup_{room}_{stamp}_{file_id}.zip"
+    zip_path = CLOUD_STORAGE_DIR / zip_name
+
+    with _zipfile.ZipFile(zip_path, "w", _zipfile.ZIP_DEFLATED) as zf:
+        if state_json.strip():
+            zf.writestr("workspace_state_snapshot.json", state_json)
+        if CHECKPOINT_FILE.exists():
+            zf.write(CHECKPOINT_FILE, arcname="progress_checkpoint.json")
+        if CLOUD_INDEX_FILE.exists():
+            zf.write(CLOUD_INDEX_FILE, arcname="cloud_files_index.json")
+        for f in CLOUD_STORAGE_DIR.iterdir():
+            if f.is_file() and not f.name.startswith("Backup_") and f.name not in ("backup_config.json", "credentials.json", "token.json"):
+                zf.write(f, arcname=f"stored_files/{f.name}")
+
+    gdrive_res = _upload_file_to_gdrive_api(zip_path, mime_type="application/zip")
+    entry = {
+        "id": file_id,
+        "name": zip_name,
+        "stored_name": zip_name,
+        "size": zip_path.stat().st_size,
+        "content_type": "application/zip",
+        "room": (room or "DEFAULT").strip().upper(),
+        "uploaded_by": (created_by or "Operator").strip(),
+        "note": "Full Backup Snapshot" + (" • Uploaded to Google Drive API" if gdrive_res and gdrive_res.get("id") else ""),
+        "uploaded_at": datetime.now().isoformat(),
+    }
+    items = _load_cloud_files_index()
+    items.insert(0, entry)
+    _save_cloud_files_index(items)
+    return {"file": entry, "gdrive_api": gdrive_res}
+
 
 if __name__ == "__main__":
     import uvicorn
