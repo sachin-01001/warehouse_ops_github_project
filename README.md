@@ -18,7 +18,7 @@
 ## Deployment Steps
 1. Extract this ZIP and upload all files (`index.html`, `sync_state.json`, `README.md`, and `.github/workflows/`) to your GitHub repository (`main` branch).
 2. Recommended: Make your GitHub repository **Private** (`Settings` -> `General` -> `Change visibility`) so `sync_state.json` is never publicly readable while GitHub Pages remains live.
-3. Open your live site, login as `admin` / `admin123`, click the cloud icon (`☁️`), enter your GitHub Fine-Grained Token once, and start working across PC and Mobile seamlessly.
+3. Open your live site, login as 3`, click the cloud icon (`☁️`), enter your GitHub Fine-Grained Token once, and start working across PC and Mobile seamlessly.
 # Universal Book Catalog & Amazon Enrichment Studio (v3)
 
 ## What's New in v3 (Power / Internet Drop & Resume Support)
@@ -33,8 +33,8 @@
 ## v14 Unified Release — Book Extractor Studio + Warehouse Ops
 
 ### Default Login Credentials
-- **Admin:** `admin` / `admin123` (Full access to Book Extractor, USPS Tracking, ISBN Packing, Box QC, Col Z Check, User/Role Management, Audit Logs & Cloud Sync)
-- **Packer:** `packer1` / `123456` (Role-restricted access; Admin panel hidden)
+- **Admin:** ` (Full access to Book Extractor, USPS Tracking, ISBN Packing, Box QC, Col Z Check, User/Role Management, Audit Logs & Cloud Sync)
+- **Packer:** ` (Role-restricted access; Admin panel hidden)
 
 ### Included Files
 - `index.html` — Unified single-file frontend combining Book Extractor Studio (v13) + Warehouse Ops & QC Suite
