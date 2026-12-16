@@ -1,0 +1,7 @@
+// work/sample_work.js
+window.CustomWorkRegistry = window.CustomWorkRegistry || [];
+window.CustomWorkRegistry.push({
+  slug: 'sample_work',
+  title: 'Custom Work Subhead',
+  description: 'Add custom workflow hooks here.'
+});
