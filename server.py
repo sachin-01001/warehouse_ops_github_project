@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.responses import html responses
 from pydantic import BaseModel
 import openpyxl
 
@@ -1109,7 +1110,8 @@ class VisibilityRequest(BaseModel):
 
 @app.get("/")
 def root():
-     return {"status":"running"}
+    with open("index.html", "r", encoding="utf-8") as f:
+return HTMLResponse(content=f.read(), status_code=200)
 @app.get("/health")
 def health():
     return {"status": "ok", "version": "v33", "browser": "edge/firefox/chromium", "chrome_ready": sync_playwright is not None}
