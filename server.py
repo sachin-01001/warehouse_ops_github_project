@@ -1107,7 +1107,9 @@ class ExtractRequest(BaseModel):
 class VisibilityRequest(BaseModel):
     headless: bool
 
-
+@app.get("/")
+def root():
+     {"status":"running"}
 @app.get("/health")
 def health():
     return {"status": "ok", "version": "v33", "browser": "edge/firefox/chromium", "chrome_ready": sync_playwright is not None}
