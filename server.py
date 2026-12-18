@@ -1110,8 +1110,9 @@ class VisibilityRequest(BaseModel):
 
 @app.get("/")
 def root():
-    with open("index.html", "r", encoding="utf-8") as f:
-    return HTMLResponse(content=f.read(), status_code=200)
+    w
+    +ith open("index.html", "r", encoding="utf-8") as f:
+     return HTMLResponse(content=f.read(), status_code=200)
 @app.get("/health")
 def health():
     return {"status": "ok", "version": "v33", "browser": "edge/firefox/chromium", "chrome_ready": sync_playwright is not None}
