@@ -1,0 +1,1671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Warehouse Ops & Universal Book Extractor Studio v33</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #090d16;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #2d3b52;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --combo: #8b5cf6;
+    }
+    * { box-sizing: border-box; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    .hidden { display: none !important; }
+
+    #loginScreen {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 0%, #1e293b 0%, #090d16 70%);
+      padding: 20px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 390px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 30px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    }
+    .login-card h2 { margin: 0 0 6px; font-size: 20px; }
+    .login-card p { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+    input, select, textarea {
+      width: 100%;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); }
+
+    .btn {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 9px 15px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { opacity: 0.92; }
+    .btn-success { background: var(--success); color: #052e16; }
+    .btn-warning { background: var(--warning); color: #1c1917; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-combo { background: linear-gradient(135deg, #8b5cf6, #3b82f6); color: #fff; padding: 11px 18px; font-size: 13.5px; }
+    .btn-secondary { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill-ok { background: rgba(16,185,129,0.15); color: #34d399; border-color: #10b981; }
+    .pill-warn { background: rgba(245,158,11,0.15); color: #fbbf24; border-color: #f59e0b; }
+    .pill-in { background: rgba(245,158,11,0.18); color: #fbbf24; border-color: #f59e0b; }
+    .pill-com { background: rgba(59,130,246,0.18); color: #60a5fa; border-color: #3b82f6; }
+
+    .nav-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 22px;
+      background: #0d1322;
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-tab {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 9px 16px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .nav-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    .container { max-width: 1460px; margin: 0 auto; padding: 20px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .card-header h3 { margin: 0; font-size: 15.5px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+
+    .excel-2col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .excel-col-box {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px;
+    }
+    .excel-col-hdr {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #93c5fd;
+      background: #162033;
+      padding: 5px 8px;
+      border-radius: 6px;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .excel-col-textarea {
+      width: 100%;
+      min-height: 130px;
+      background: #080d18;
+      border: 1px solid #233046;
+      color: #f8fafc;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 12.5px;
+      line-height: 1.55;
+      padding: 8px;
+      border-radius: 6px;
+      resize: vertical;
+    }
+
+    .site-selector-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: linear-gradient(135deg, rgba(59,130,246,0.14), rgba(16,185,129,0.08));
+      border: 1px solid var(--primary);
+      border-radius: 14px;
+      padding: 14px 20px;
+      margin-bottom: 18px;
+    }
+    .combo-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: linear-gradient(135deg, rgba(139,92,246,0.16), rgba(59,130,246,0.12));
+      border: 1px solid #8b5cf6;
+      border-radius: 14px;
+      padding: 14px 20px;
+      margin-bottom: 18px;
+    }
+    .site-btn {
+      padding: 9px 18px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .site-btn.active { background: var(--success); color: #052e16; border-color: var(--success); }
+
+    .source-box-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 9px;
+      margin-bottom: 10px;
+    }
+    .source-box-row label { font-size: 12px; font-weight: 700; color: #60a5fa; white-space: nowrap; }
+
+    .progress-box {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+    }
+    .progress-track {
+      width: 100%;
+      height: 14px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0 6px;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #3b82f6, #10b981);
+      transition: width 0.3s ease;
+    }
+
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { background: #1e293b; color: #e2e8f0; position: sticky; top: 0; }
+    tr:hover { background: rgba(255,255,255,0.03); }
+
+    .col-arrange-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 340px;
+      overflow-y: auto;
+      margin: 12px 0;
+    }
+    .col-arrange-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 8px;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 540px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="loginScreen">
+    <div class="login-card">
+      <h2>🔒 Warehouse Ops & Extractor Studio</h2>
+      <p>Role-Based Access • Single-Tab Automation & Sync</p>
+      <div id="loginError" class="hidden" style="background:rgba(239,68,68,0.15);border:1px solid #ef4444;color:#fca5a5;padding:9px 12px;border-radius:8px;font-size:12px;margin-bottom:14px;">
+        Invalid User ID, Password, or account disabled.
+      </div>
+      <form id="loginForm">
+        <div class="field">
+          <label>User ID</label>
+          <input type="text" id="loginUser" placeholder="Enter User ID" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input type="password" id="loginPass" placeholder="Enter Password" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="btn" style="width:100%;justify-content:center;padding:11px;">Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="appShell" class="hidden">
+    <header>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
+        <strong style="font-size:15px;">📚 Universal Book Extractor & Warehouse Ops v33 (Single Tab)</strong>
+        <span id="helperBadge" class="pill pill-warn">Checking Local Server (localhost:8000)...</span>
+        <button class="btn btn-secondary btn-sm" onclick="checkHelper(true)">🔄 Refresh Server</button>
+        <select id="browserSelect" onchange="syncBrowserChoice()" style="width:auto;padding:5px 10px;font-size:12px;">
+          <option value="edge">Browser: Microsoft Edge</option>
+          <option value="firefox">Browser: Firefox</option>
+          <option value="chromium">Browser: Chromium</option>
+        </select>
+        <button type="button" id="headlessToggleBtn" class="btn btn-secondary btn-sm" onclick="toggleBackgroundBrowser()">🖥️ Background Browser: OFF</button>
+        <span id="siteBadge" class="pill pill-in">Search Site: amazon.in</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span id="userBadge" class="pill">User: -</span>
+        <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+      </div>
+    </header>
+
+    <div class="nav-bar">
+      <button class="nav-tab active" onclick="switchTab('extractorTab', this)">📚 Book Extractor (ISBN / Link / PDF / Title+Author)</button>
+      <button class="nav-tab" onclick="switchTab('top100Tab', this)">🏆 Amazon Top 1-100 Sales Rank</button>
+      <button class="nav-tab" onclick="switchTab('warehouseTab', this)">🏭 Stock Master & Packing QC</button>
+      <button class="nav-tab admin-only" onclick="switchTab('adminTab', this)">⚙️ Admin Control & User Access</button>
+    </div>
+
+    <div class="container">
+
+      <!-- TAB 1: BOOK EXTRACTOR -->
+      <div id="extractorTab" class="tab-panel">
+        <div class="site-selector-banner">
+          <div>
+            <strong style="font-size:14.5px;">🌐 Search Marketplace (ISBN & Title+Author) — Direct Link Mode for Links</strong>
+            <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+              Priority: <b>Hardcover / Paperback / Board Book</b> (fallback <b>Kindle</b> only if none exist). Box set individual books included. Single tab enforced.
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+            <select id="fieldPresetSelect" onchange="applyFieldPreset()" style="width:auto;padding:8px 12px;font-size:12.5px;">
+              <option value="all">Fields: All Fields</option>
+              <option value="pub_date">Fields: Publishing Date Only</option>
+              <option value="author_pub_date">Fields: Author + Publication Date</option>
+              <option value="binding_weight_price">Fields: Binding + Price + Weight</option>
+            </select>
+            <button type="button" id="btnSiteIn" class="site-btn active" onclick="selectMarketplace('amazon.in')">🇮🇳 Amazon.in (INR)</button>
+            <button type="button" id="btnSiteCom" class="site-btn" onclick="selectMarketplace('amazon.com')">🇺🇸 Amazon.com (USD)</button>
+          </div>
+        </div>
+
+        <div class="combo-bar">
+          <div>
+            <strong style="font-size:14px;">🚀 Combination Batch Run (All Added Data Together in 1 Click)</strong>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+              Link + ISBN + Title+Author sequence run: <b id="comboSummaryText">0 Links • 0 ISBNs • 0 Title+Author</b>
+            </div>
+          </div>
+          <button type="button" class="btn btn-combo" onclick="runCombinedExtraction()">⚡ Run All Added Data Together</button>
+        </div>
+
+        <div class="progress-box">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+            <div>
+              <strong style="font-size:13.5px;">⚡ Live Working Progress:</strong>
+              <span id="progressText" style="font-size:13px;color:#93c5fd;margin-left:6px;">Idle — Ready to start</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span id="progressPct" class="pill">0% (0 / 0)</span>
+              <span id="rowCountBadge" class="pill pill-ok">Extracted Rows: 0</span>
+            </div>
+          </div>
+          <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+          <div style="font-size:12px;color:var(--muted);display:flex;justify-content:space-between;">
+            <span>Current Item: <b id="currentItemText" style="color:var(--text);">None</b></span>
+            <span>Mode: <b>Strict Single Tab</b> • Priority Bindings • Clean Price & Weight (0.xxx)</span>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3>1️⃣ ISBN Working (Missing ISBN = "Not Found")</h3>
+              <span id="isbnCountBadge" class="pill">0 ISBNs</span>
+            </div>
+            <div class="source-box-row">
+              <label>📌 Source:</label>
+              <input type="text" id="isbnSourceInput" placeholder="Kaam kis se mila — blank chhod sakte hain" />
+            </div>
+            <textarea id="isbnTextarea" rows="4" placeholder="ISBNs paste karein (one per line or space/comma separated)..." oninput="updateAllCounters()"></textarea>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+              <button class="btn btn-success" onclick="runIsbnWorking()">▶ Run ISBN Extraction (<span class="lblSite">amazon.in</span>)</button>
+              <button class="btn btn-danger btn-sm" onclick="document.getElementById('isbnTextarea').value='';updateAllCounters()">Clear</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>2️⃣ Link Working (Direct Link • Box Set Books & Priority Bindings)</h3>
+              <span id="linkCountBadge" class="pill">0 Links</span>
+            </div>
+            <div class="source-box-row">
+              <label>📌 Source:</label>
+              <input type="text" id="linkSourceInput" placeholder="Kaam kis se mila — blank chhod sakte hain" />
+            </div>
+            <div class="source-box-row">
+              <label>📄 Pages Box:</label>
+              <input type="number" id="linkPageCountInput" value="1" min="1" max="25" style="max-width:110px;" />
+              <span style="font-size:12px;color:var(--muted);">Jitna number dalenge utne pages ki books & bindings khulengi</span>
+            </div>
+            <textarea id="linkTextarea" rows="3" placeholder="Links paste karein (one per line)..." oninput="updateAllCounters()"></textarea>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+              <button class="btn btn-success" onclick="runLinkWorking()">▶ Run Link Extraction (Direct URL)</button>
+              <button class="btn btn-danger btn-sm" onclick="document.getElementById('linkTextarea').value='';updateAllCounters()">Clear</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3>3️⃣ PDF Working (PDF → Title & Author / Detailed Excel)</h3>
+              <span id="pdfStatusBadge" class="pill">Ready</span>
+            </div>
+            <div class="source-box-row">
+              <label>📌 Source:</label>
+              <input type="text" id="pdfSourceInput" placeholder="PDF ka source likhein" />
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
+              <input type="file" id="pdfFileInput" accept=".pdf" style="max-width:260px;" />
+              <button class="btn btn-warning btn-sm" onclick="processPdfToTitleAuthor(false)">📄 Extract to Section 4</button>
+              <button class="btn btn-success btn-sm" onclick="processPdfToTitleAuthor(true)">⚡ Extract & Auto-Run</button>
+              <button class="btn btn-success btn-sm" onclick="downloadPdfDetailedExcel()">📊 PDF → Detailed Excel (.xlsx)</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>4️⃣ Title + Author Working (2 Excel-Style Columns)</h3>
+              <span id="taCountBadge" class="pill">0 Entries</span>
+            </div>
+            <div class="source-box-row">
+              <label>📌 Source:</label>
+              <input type="text" id="taSourceInput" placeholder="Kaam kis se mila — blank chhod sakte hain" />
+            </div>
+            <div class="excel-2col">
+              <div class="excel-col-box">
+                <div class="excel-col-hdr">
+                  <span>Column A: Title (Excel Paste)</span>
+                  <span id="taTitleCount">0</span>
+                </div>
+                <textarea id="taTitlesCol" class="excel-col-textarea" placeholder="Excel se Title column copy karke yahan paste karein..." oninput="updateAllCounters()"></textarea>
+              </div>
+              <div class="excel-col-box">
+                <div class="excel-col-hdr">
+                  <span>Column B: Author (Excel Paste)</span>
+                  <span id="taAuthorCount">0</span>
+                </div>
+                <textarea id="taAuthorsCol" class="excel-col-textarea" placeholder="Excel se Author column copy karke yahan paste karein..." oninput="updateAllCounters()"></textarea>
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+              <button class="btn btn-success" onclick="runTitleAuthorWorking()">▶ Run Title+Author Extraction (<span class="lblSite">amazon.in</span>)</button>
+              <button class="btn btn-danger btn-sm" onclick="clearTaColumns()">Clear Both Columns</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>📊 Extracted Records & Export (Column Arrangement First)</h3>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button class="btn btn-secondary btn-sm" onclick="openColumnModal()">🗂 Arrange Columns</button>
+              <button class="btn btn-success btn-sm" onclick="openColumnModalAndExport('xlsx')">📥 Export Excel (.xlsx)</button>
+              <button class="btn btn-secondary btn-sm" onclick="openColumnModalAndExport('csv')">📥 Export CSV</button>
+              <button class="btn btn-warning btn-sm" onclick="resumeCheckpoint()">🔄 Resume Checkpoint</button>
+              <button class="btn btn-danger btn-sm" onclick="resetAllRecords()">🗑 Reset All</button>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:420px;">
+            <table>
+              <thead><tr id="resultsHead"></tr></thead>
+              <tbody id="resultsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: AMAZON TOP 1-100 SALES RANK BOOKS -->
+      <div id="top100Tab" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <h3>🏆 Amazon Top 1–100 Sales Rank Books (Hardcover & Paperback Only)</h3>
+            <span id="top100StatusPill" class="pill pill-warn">Status: Idle</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--muted);margin-top:0;">
+            Ek click mein <b>amazon.in</b> aur <b>amazon.com</b> ke Top 1–100 books (sirf <b>Hardcover</b> & <b>Paperback</b>) extract honge aur Excel mein <b>2 alag sheets</b> banengi.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <button class="btn btn-success" onclick="runTop100Books()">▶ Run Top 1-100 (.in + .com)</button>
+            <button class="btn btn-secondary" onclick="exportTop100Excel()">📥 Export 2-Sheet Excel (.xlsx)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: STOCK MASTER & PACKING BOX QC -->
+      <div id="warehouseTab" class="tab-panel hidden">
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3>📦 Stock Master (90k+) & Packing Box QC</h3>
+              <span id="stockCountBadge" class="pill">0 Stock ISBNs</span>
+              <span id="packingSheetBadge" class="pill">0 Packing Rows</span>
+              <span id="syncPill" class="pill pill-ok">Sync: 5s Active</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-sm" onclick="syncWarehouseNow()">🔄 Sync Now</button>
+              <button class="btn btn-success btn-sm" onclick="exportCheckedBoxesCsv()">📥 Export Checked Boxes</button>
+              <button class="btn btn-primary btn-sm" onclick="uploadFinalStockMaster()">⬆️ Final Stock Upload</button>
+            </div>
+          </div>
+          <div id="fileUploadStatus" style="font-size:12.5px;color:var(--muted);">Upload Stock Master (90k+ ISBNs) and Packing Sheet before starting Box Series QC.</div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3>1. Large File Upload (Stock Master & Packing Sheet)</h3>
+              <span class="pill">90k+ Ready</span>
+            </div>
+            <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">Stock Master File (.xlsx / .xls / .csv / .tsv / .txt — ISBN, Location, Restriction, Title, Author, Publisher, WH02 Stock, WH03 Stock, WH Total Stock):</label>
+            <input type="file" id="stockMasterFile" accept=".xlsx,.xls,.csv,.tsv,.txt" onchange="onStockFileSelected(event)" style="margin-bottom:10px;" />
+
+            <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">Packing Sheet File (.xlsx / .xls / .csv / .tsv / .txt — Col B Person, Col D Box Series, Col E Scan ISBN, Col F QTY, Col G Weight, Col J Location, Col M FNSKU Title, Col T Case QTY, Col Z QC Mark):</label>
+            <input type="file" id="packingSheetFile" accept=".xlsx,.xls,.csv,.tsv,.txt" onchange="onPackingFileSelected(event)" style="margin-bottom:10px;" />
+
+            <textarea id="stockPaste" rows="3" placeholder="Optional paste: Stock Master or Packing Sheet rows..."></textarea>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              <button class="btn btn-success btn-sm" onclick="parseStockText(document.getElementById('stockPaste').value)">Load Stock Text</button>
+              <button class="btn btn-secondary btn-sm" onclick="parsePackingText(document.getElementById('stockPaste').value)">Load Packing Text</button>
+              <button class="btn btn-danger btn-sm" onclick="clearWarehouseMasterData()">Clear Loaded Data</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>2. Box Series Lookup & Label Scan (3s Cooldown)</h3>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-secondary btn-sm" onclick="toggleBoxCamera()">📷 Scan Cam</button>
+                <button class="btn btn-secondary btn-sm" id="boxTorchBtn" onclick="toggleBoxTorch()" disabled>🔦 Torch</button>
+              </div>
+            </div>
+
+            <div id="boxCamWrap" class="hidden" style="margin-bottom:8px;max-height:185px;overflow:hidden;border-radius:8px;border:1px solid var(--border);background:#000;">
+              <video id="boxCamVideo" autoplay playsinline muted style="width:100%;max-height:185px;object-fit:cover;"></video>
+            </div>
+
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="boxSeriesInput" placeholder="Enter Box Series (e.g. 1U / U1)..." onkeydown="if(event.key==='Enter') openBoxSeries(this.value)" />
+              <button class="btn btn-primary btn-sm" onclick="openBoxSeries(document.getElementById('boxSeriesInput').value)">Open Box</button>
+            </div>
+
+            <input type="text" id="boxLabelScanInput" style="margin-top:8px;" placeholder="Scan label (ISBN / FNSKU) inside opened box & press Enter..." onkeydown="if(event.key==='Enter') handleBoxLabelScan(this.value)" />
+            <div id="boxScanMsg" style="margin-top:8px;font-size:13px;color:var(--muted);">Open a Box Series to match scanned labels against Scan ISBN & Case QTY.</div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
+          <div class="card-header">
+            <h3>3. Active Box Details, Physical Check & QC OK</h3>
+            <span id="activeBoxBadge" class="pill">No Box Open</span>
+          </div>
+          <div id="activeBoxCard" style="font-size:13px;line-height:1.65;color:var(--muted);">No Box Series selected yet.</div>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;align-items:center;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physTitleOk" /> Title Physical Check</label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physWeightOk" /> Weight Physical Check</label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physDamageOk" /> No Physical Damage</label>
+            <input type="text" id="qcRemarkInput" placeholder="QC Remark / Manual Stock note..." style="max-width:260px;" />
+            <button class="btn btn-success btn-sm" onclick="confirmBoxQcOk()">✅ OK (Add Box to List)</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
+          <div class="card-header">
+            <h3>4. Checked Boxes List (Export to Mail Manager)</h3>
+            <span id="checkedBoxesBadge" class="pill">0 Checked Boxes</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Box Series</th>
+                  <th>Title</th>
+                  <th>Packing Person</th>
+                  <th>Scan ISBN / FNSKU</th>
+                  <th>QTY</th>
+                  <th>Case QTY</th>
+                  <th>Matched Scans</th>
+                  <th>Weight</th>
+                  <th>Location</th>
+                  <th>Stock Master</th>
+                  <th>QC Status</th>
+                  <th>Edit</th>
+                </tr>
+              </thead>
+              <tbody id="checkedBoxesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: FULL ADMIN PANEL -->
+      <div id="adminTab" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <h3>👑 Full Admin Control — User, Role, Password & Section Access</h3>
+            <span class="pill pill-ok">Enhanced Admin</span>
+          </div>
+          <div class="grid-3" style="margin-bottom:10px;">
+            <input type="text" id="admUserId" placeholder="User ID (e.g. admin or user2)" />
+            <input type="password" id="admUserPass" placeholder="New / Current Password" />
+            <select id="admUserRole">
+              <option value="ADMIN">ADMIN (Full Access)</option>
+              <option value="EXTRACTOR">EXTRACTOR</option>
+              <option value="PACKER">PACKER</option>
+            </select>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:12px;font-size:13px;">
+            <strong>Section Access:</strong>
+            <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permExtractor" checked /> Book Extractor</label>
+            <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permTop100" checked /> Top 1-100</label>
+            <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permWarehouse" checked /> Stock & Box QC</label>
+            <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permAdmin" /> Admin Panel</label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-success btn-sm" onclick="saveAdminUser()">+ Save / Update User & Password</button>
+            <button class="btn btn-primary btn-sm" onclick="uploadFinalStockMaster()">⬆️ Push Final Stock Sync</button>
+          </div>
+          <div class="table-wrap" style="margin-top:14px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>User ID</th>
+                  <th>Role</th>
+                  <th>Sections</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="adminUsersBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- COLUMN ARRANGEMENT MODAL -->
+  <div id="columnModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="card-header">
+        <h3>🗂 Arrange Columns Before Export</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeColumnModal()">✕</button>
+      </div>
+      <div id="colArrangeList" class="col-arrange-list"></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px;">
+        <button class="btn btn-secondary" onclick="closeColumnModal()">Done</button>
+        <button id="modalExportBtn" class="btn btn-success hidden" onclick="confirmArrangedExport()">📥 Export Now</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const API_BASE = "http://localhost:8000";
+
+  const DEFAULT_USERS = [
+    { id: "admin", passHash: "YWRtaW4xMjM=", role: "ADMIN", active: true },
+    { id: "packer1", passHash: "MTIzNDU2", role: "PACKER", active: true }
+  ];
+
+  let backgroundBrowserEnabled = localStorage.getItem("wh_headless_v33") === "true";
+  let selectedBrowser = localStorage.getItem("wh_browser_v33") || "edge";
+
+  function syncBrowserChoice() {
+    const sel = document.getElementById("browserSelect");
+    if (sel) {
+      selectedBrowser = sel.value;
+      localStorage.setItem("wh_browser_v33", selectedBrowser);
+    }
+    const disp = document.getElementById("uspsBrowserDisplay");
+    if (disp) {
+      const labelMap = { edge: "Microsoft Edge", firefox: "Firefox", chromium: "Chromium" };
+      disp.value = labelMap[selectedBrowser] || selectedBrowser;
+    }
+  }
+
+  function syncBackgroundToggleBtn() {
+    const btn = document.getElementById("headlessToggleBtn");
+    if (!btn) return;
+    btn.textContent = backgroundBrowserEnabled ? "🕵️ Background Browser: ON" : "🖥️ Background Browser: OFF";
+    btn.className = backgroundBrowserEnabled ? "btn btn-success btn-sm" : "btn btn-secondary btn-sm";
+  }
+
+  async function toggleBackgroundBrowser() {
+    backgroundBrowserEnabled = !backgroundBrowserEnabled;
+    localStorage.setItem("wh_headless_v33", String(backgroundBrowserEnabled));
+    syncBackgroundToggleBtn();
+    try {
+      await fetch(`${API_BASE}/browser/visibility`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ headless: backgroundBrowserEnabled }),
+      });
+    } catch (e) {}
+  }
+
+  function getUsers() {
+    const raw = localStorage.getItem("wh_users_v33");
+    return raw ? JSON.parse(raw) : DEFAULT_USERS;
+  }
+  function saveUsers(list) {
+    localStorage.setItem("wh_users_v33", JSON.stringify(list));
+  }
+
+  document.getElementById("loginForm").addEventListener("submit", function(e) {
+    e.preventDefault();
+    const uid = document.getElementById("loginUser").value.trim();
+    const pw = document.getElementById("loginPass").value;
+    const user = getUsers().find(u => u.id === uid && u.active && atob(u.passHash) === pw);
+    if (!user) {
+      document.getElementById("loginError").classList.remove("hidden");
+      return;
+    }
+    document.getElementById("loginError").classList.add("hidden");
+    sessionStorage.setItem("wh_sess_v33", JSON.stringify(user));
+    bootSession();
+  });
+
+  function bootSession() {
+    const raw = sessionStorage.getItem("wh_sess_v33");
+    if (!raw) return;
+    const user = JSON.parse(raw);
+    document.getElementById("loginScreen").classList.add("hidden");
+    document.getElementById("appShell").classList.remove("hidden");
+    document.getElementById("userBadge").textContent = `${user.role} • ${user.id}`;
+    document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", user.role !== "ADMIN"));
+    const bSel = document.getElementById("browserSelect");
+    if (bSel) bSel.value = selectedBrowser;
+    syncBrowserChoice();
+    syncBackgroundToggleBtn();
+    renderAdminTable();
+checkHelper(false);
+  }
+
+  function logout() {
+    sessionStorage.removeItem("wh_sess_v33");
+    location.reload();
+  }
+
+  function prefillAdminEdit(uid, role) {
+    document.getElementById("admUserId").value = uid;
+    document.getElementById("admUserPass").value = "";
+    document.getElementById("admUserRole").value = role;
+    document.getElementById("admUserPass").focus();
+  }
+
+  function saveAdminUser() {
+    const id = document.getElementById("admUserId").value.trim();
+    const pw = document.getElementById("admUserPass").value;
+    const role = document.getElementById("admUserRole").value;
+    if (!id || !pw) return alert("User ID aur Password daalein.");
+    const existing = getUsers().find(u => u.id === id);
+    const active = existing ? existing.active : true;
+    const users = getUsers().filter(u => u.id !== id);
+    users.push({ id, passHash: btoa(pw), role, active });
+    saveUsers(users);
+    const sessRaw = sessionStorage.getItem("wh_sess_v33");
+    if (sessRaw) {
+      const sess = JSON.parse(sessRaw);
+      if (sess.id === id) {
+        sessionStorage.setItem("wh_sess_v33", JSON.stringify({ id, passHash: btoa(pw), role, active }));
+        document.getElementById("userBadge").textContent = `${role} • ${id}`;
+      }
+    }
+    document.getElementById("admUserPass").value = "";
+    renderAdminTable();
+    alert(`Password / User '${id}' update ho gaya.`);
+  }
+
+  function toggleUserActive(uid) {
+    if (uid === "admin") return alert("Primary admin disable nahi ho sakta.");
+    saveUsers(getUsers().map(u => u.id === uid ? { ...u, active: !u.active } : u));
+    renderAdminTable();
+  }
+
+  function renderAdminTable() {
+    const tb = document.getElementById("adminUsersBody");
+    if (!tb) return;
+    tb.innerHTML = getUsers().map(u => `
+      <tr>
+        <td><b>${u.id}</b></td>
+        <td>${u.role}</td>
+        <td>${u.active ? "Active" : "Disabled"}</td>
+        <td style="display:flex;gap:6px;">
+          <button class="btn btn-secondary btn-sm" onclick="prefillAdminEdit('${u.id}', '${u.role}')">🔑 Change Password</button>
+          <button class="btn btn-secondary btn-sm" onclick="toggleUserActive('${u.id}')">${u.active ? "Disable" : "Enable"}</button>
+        </td>
+      </tr>
+    `).join("");
+  }
+
+  async function checkHelper(manual = false) {
+    const badge = document.getElementById("helperBadge");
+    badge.textContent = "Checking localhost:8000...";
+    badge.className = "pill pill-warn";
+    try {
+      const r = await fetch(`${API_BASE}/health?t=${Date.now()}`);
+      if (r.ok) {
+        const d = await r.json();
+        badge.textContent = `✅ Server Connected (${d.version || 'v33'})`;
+        badge.className = "pill pill-ok";
+        return true;
+      }
+    } catch (e) {}
+    badge.textContent = "⚠️ Server Offline (Run start_helper.bat & Refresh)";
+    badge.className = "pill pill-warn";
+    if (manual) alert("Local server offline hai. Pehle start_helper.bat run karein.");
+    return false;
+  }
+
+  let selectedMarketplace = "amazon.in";
+  function selectMarketplace(site) {
+    selectedMarketplace = site;
+    document.getElementById("btnSiteIn").classList.toggle("active", site === "amazon.in");
+    document.getElementById("btnSiteCom").classList.toggle("active", site === "amazon.com");
+    const sb = document.getElementById("siteBadge");
+    sb.textContent = `Search Site: ${site}`;
+    sb.className = "pill " + (site === "amazon.in" ? "pill-in" : "pill-com");
+    document.querySelectorAll(".lblSite").forEach(el => el.textContent = site);
+  }
+
+  function switchTab(id, btn) {
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+    document.querySelectorAll(".nav-tab").forEach(b => b.classList.remove("active"));
+    document.getElementById(id).classList.remove("hidden");
+    btn.classList.add("active");
+  }
+
+  function cleanStr(s) {
+    return (s || "").replace(/\s+/g, " ").trim();
+  }
+
+  function cleanBindingOnly(rawBinding) {
+    let b = cleanStr(rawBinding);
+    b = b.replace(/(?:₹|\$|£|€|INR|USD|GBP|EUR)\s*[0-9][0-9,]*\.?[0-9]*.*$/i, "");
+    b = b.replace(/\s+(?:or\s+)?(?:₹|\$|£|€|INR|USD|GBP|EUR)\b.*$/i, "");
+    b = b.replace(/\s+[0-9][0-9,]*\.[0-9]{1,2}\s*$/, "");
+    b = b.replace(/\s*[\—\–\-|:]+\s*$/, "");
+    return cleanStr(b);
+  }
+
+  function extractPriceFromBindingText(rawBinding) {
+    const m = cleanStr(rawBinding).match(/(?:₹|\$|£|€|INR|USD|GBP|EUR)\s*([0-9][0-9,]*\.?[0-9]*)/i);
+    return m ? m[1].replace(/,/g, "") : "";
+  }
+
+  function getSelectedFieldsList() {
+    const preset = document.getElementById("fieldPresetSelect")?.value || "all";
+    if (preset === "pub_date") return ["pub_date"];
+    if (preset === "author_pub_date") return ["author", "pub_date"];
+    if (preset === "binding_weight_price") return ["binding", "currency", "price", "weight"];
+    return ["*"];
+  }
+
+  function applyFieldPreset() {
+    const preset = document.getElementById("fieldPresetSelect")?.value || "all";
+    const enabledMap = {
+      all: null,
+      pub_date: new Set(["isbn13", "isbn10", "title", "pub_date", "marketplace", "source", "url"]),
+      author_pub_date: new Set(["isbn13", "isbn10", "title", "author", "pub_date", "marketplace", "source", "url"]),
+      binding_weight_price: new Set(["isbn13", "isbn10", "title", "binding", "currency", "price", "weight", "marketplace", "source", "url"]),
+    }[preset];
+    if (enabledMap) {
+      COLUMNS_CONFIG.forEach(c => { c.enabled = enabledMap.has(c.key); });
+      renderResultsTable();
+    }
+  }
+
+  function getIsbnList() {
+    return [...new Set(document.getElementById("isbnTextarea").value.split(/[\s,;|\n\r]+/).map(cleanStr).filter(Boolean))];
+  }
+
+  function getLinkList() {
+    return document.getElementById("linkTextarea").value.split(/\r?\n/).map(cleanStr).filter(Boolean);
+  }
+
+  function getAlignedTitleAuthorPairs() {
+    const tLines = document.getElementById("taTitlesCol").value.split(/\r?\n/).map(cleanStr);
+    const aLines = document.getElementById("taAuthorsCol").value.split(/\r?\n/).map(cleanStr);
+    const maxLen = Math.max(tLines.length, aLines.length);
+    const pairs = [];
+    for (let i = 0; i < maxLen; i++) {
+      const t = tLines[i] || "";
+      const a = aLines[i] || "";
+      if (t) pairs.push({ title: t, author: a });
+    }
+    return pairs;
+  }
+
+  function updateAllCounters() {
+    const isbns = getIsbnList();
+    const links = getLinkList();
+    const pairs = getAlignedTitleAuthorPairs();
+    const tCount = document.getElementById("taTitlesCol").value.split(/\r?\n/).map(cleanStr).filter(Boolean).length;
+    const aCount = document.getElementById("taAuthorsCol").value.split(/\r?\n/).map(cleanStr).filter(Boolean).length;
+    document.getElementById("isbnCountBadge").textContent = `${isbns.length} ISBNs`;
+    document.getElementById("linkCountBadge").textContent = `${links.length} Links`;
+    document.getElementById("taTitleCount").textContent = String(tCount);
+    document.getElementById("taAuthorCount").textContent = String(aCount);
+    document.getElementById("taCountBadge").textContent = `${pairs.length} Entries`;
+    document.getElementById("comboSummaryText").textContent = `${links.length} Links • ${isbns.length} ISBNs • ${pairs.length} Title+Author`;
+  }
+
+  function clearTaColumns() {
+    document.getElementById("taTitlesCol").value = "";
+    document.getElementById("taAuthorsCol").value = "";
+    updateAllCounters();
+  }
+
+  let extractedRows = JSON.parse(localStorage.getItem("book_rows_v33") || "[]");
+  let pollTimer = null;
+
+  function sanitizeRow(r) {
+    const rawPrice = cleanStr(r.price);
+    return {
+      isbn13: cleanStr(r.isbn13),
+      isbn10: cleanStr(r.isbn10),
+      title: cleanStr(r.title),
+      author: cleanStr(r.author),
+      publisher: cleanStr(r.publisher),
+      pub_date: cleanStr(r.pub_date),
+      binding: cleanBindingOnly(r.binding),
+      language: cleanStr(r.language),
+      sales_rank: String(r.sales_rank || "").replace(/[^0-9]/g, ""),
+      currency: cleanStr(r.currency) || (selectedMarketplace === "amazon.in" ? "INR" : "USD"),
+      price: rawPrice || extractPriceFromBindingText(r.binding),
+      pages: cleanStr(r.pages),
+      weight: cleanStr(r.weight),
+      marketplace: cleanStr(r.marketplace) || selectedMarketplace,
+      source: r.source ? cleanStr(r.source) : "",
+      url: cleanStr(r.url),
+    };
+  }
+
+  async function triggerBackendExtract(mode, items, maxPages = 1) {
+    const ok = await checkHelper(false);
+    if (!ok) return alert("Local server offline hai! start_helper.bat run karein.");
+    const baseCount = extractedRows.length;
+    try {
+      const resp = await fetch(`${API_BASE}/extract/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          items,
+          marketplace: selectedMarketplace,
+          max_pages: maxPages,
+          headless: backgroundBrowserEnabled,
+          browser: selectedBrowser,
+          selected_fields: getSelectedFieldsList(),
+        }),
+      });
+      if (!resp.ok) return alert((await resp.json()).detail || "Start failed");
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(async () => {
+        try {
+          const st = await (await fetch(`${API_BASE}/extract/progress`)).json();
+          const pct = st.total > 0 ? Math.round((st.completed / st.total) * 100) : 0;
+          document.getElementById("progressFill").style.width = `${pct}%`;
+          document.getElementById("progressPct").textContent = `${pct}% (${st.completed} / ${st.total})`;
+          document.getElementById("currentItemText").textContent = st.current_item || "None";
+          document.getElementById("progressText").textContent = st.status_msg || "";
+          if (st.rows && st.rows.length) {
+            extractedRows = [...extractedRows.slice(0, baseCount), ...st.rows.map(sanitizeRow)];
+            localStorage.setItem("book_rows_v33", JSON.stringify(extractedRows));
+            renderResultsTable();
+          }
+          if (!st.running) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+          }
+        } catch (e) {}
+      }, 1000);
+    } catch (e) {
+      alert("Connection error");
+    }
+  }
+
+  function runIsbnWorking() {
+    const src = cleanStr(document.getElementById("isbnSourceInput").value);
+    const isbns = getIsbnList();
+    if (!isbns.length) return alert("ISBNs paste karein.");
+    triggerBackendExtract("isbn", isbns.map(q => ({ mode: "isbn", query: q, source: src })), 1);
+  }
+
+  function runLinkWorking() {
+    const src = cleanStr(document.getElementById("linkSourceInput").value);
+    const maxPages = parseInt(document.getElementById("linkPageCountInput").value || "1", 10) || 1;
+    const links = getLinkList();
+    if (!links.length) return alert("Links paste karein.");
+    triggerBackendExtract("link", links.map(q => ({ mode: "link", query: q, source: src, max_pages: maxPages })), maxPages);
+  }
+
+  function runTitleAuthorWorking() {
+    const src = cleanStr(document.getElementById("taSourceInput").value);
+    const pairs = getAlignedTitleAuthorPairs();
+    if (!pairs.length) return alert("Title column mein book titles paste karein.");
+    triggerBackendExtract("title_author", pairs.map(x => ({ mode: "title_author", query: `${x.title} ${x.author}`.trim(), source: src })), 1);
+  }
+
+  function runCombinedExtraction() {
+    const linkSrc = cleanStr(document.getElementById("linkSourceInput").value);
+    const isbnSrc = cleanStr(document.getElementById("isbnSourceInput").value);
+    const taSrc = cleanStr(document.getElementById("taSourceInput").value);
+    const maxPages = parseInt(document.getElementById("linkPageCountInput").value || "1", 10) || 1;
+    const combinedItems = [
+      ...getLinkList().map(q => ({ mode: "link", query: q, source: linkSrc, max_pages: maxPages })),
+      ...getIsbnList().map(q => ({ mode: "isbn", query: q, source: isbnSrc })),
+      ...getAlignedTitleAuthorPairs().map(x => ({ mode: "title_author", query: `${x.title} ${x.author}`.trim(), source: taSrc })),
+    ];
+    if (!combinedItems.length) return alert("Kisi bhi section mein data paste karein pehle.");
+    triggerBackendExtract("combined", combinedItems, maxPages);
+  }
+
+  async function processPdfToTitleAuthor(autoRunAfter) {
+    const fileInp = document.getElementById("pdfFileInput");
+    if (!fileInp.files || !fileInp.files.length) return alert("PDF select karein.");
+    const ok = await checkHelper(false);
+    if (!ok) return alert("Local server offline hai!");
+    const fd = new FormData();
+    fd.append("file", fileInp.files[0]);
+    const data = await (await fetch(`${API_BASE}/pdf/extract-entries`, { method: "POST", body: fd })).json();
+    if (!data.entries || !data.entries.length) return alert("PDF se Title/Author nahi mila.");
+    const pdfSrc = cleanStr(document.getElementById("pdfSourceInput").value);
+    if (pdfSrc) document.getElementById("taSourceInput").value = pdfSrc;
+    document.getElementById("taTitlesCol").value = data.entries.map(e => cleanStr(e.title)).join("\n");
+    document.getElementById("taAuthorsCol").value = data.entries.map(e => cleanStr(e.author)).join("\n");
+    updateAllCounters();
+    document.getElementById("pdfStatusBadge").textContent = `✅ ${data.entries.length} Ready`;
+    if (autoRunAfter) runTitleAuthorWorking();
+  }
+
+  async function downloadPdfDetailedExcel() {
+    const fileInp = document.getElementById("pdfFileInput");
+    if (!fileInp.files || !fileInp.files.length) return alert("PDF select karein.");
+    const ok = await checkHelper(false);
+    if (!ok) return alert("Local server offline hai!");
+    const fd = new FormData();
+    fd.append("file", fileInp.files[0]);
+    const resp = await fetch(`${API_BASE}/pdf/extract-table-xlsx`, { method: "POST", body: fd });
+    if (!resp.ok) return alert("PDF Excel conversion failed.");
+    const blob = await resp.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "pdf_extracted_table.xlsx";
+    a.click();
+  }
+
+  let COLUMNS_CONFIG = [
+    { key: "isbn13", label: "ISBN-13", enabled: true },
+    { key: "isbn10", label: "ISBN-10 / ASIN", enabled: true },
+    { key: "title", label: "Title", enabled: true },
+    { key: "author", label: "Author", enabled: true },
+    { key: "publisher", label: "Publisher", enabled: true },
+    { key: "pub_date", label: "Publishing Date (dd-mm-yyyy)", enabled: true },
+    { key: "binding", label: "Binding", enabled: true },
+    { key: "language", label: "Book Language", enabled: true },
+    { key: "sales_rank", label: "Sales Rank", enabled: true },
+    { key: "currency", label: "Currency", enabled: true },
+    { key: "price", label: "Price", enabled: true },
+    { key: "pages", label: "Pages", enabled: true },
+    { key: "weight", label: "Weight", enabled: true },
+    { key: "marketplace", label: "Site", enabled: true },
+    { key: "source", label: "Source", enabled: true },
+    { key: "url", label: "Product URL", enabled: true },
+  ];
+  let pendingExportFormat = null;
+
+  function renderResultsTable() {
+    const activeCols = COLUMNS_CONFIG.filter(c => c.enabled);
+    document.getElementById("resultsHead").innerHTML = activeCols.map(c => `<th>${c.label}</th>`).join("");
+    document.getElementById("resultsBody").innerHTML = extractedRows.map(raw => {
+      const r = sanitizeRow(raw);
+      return `<tr>${activeCols.map(c => `<td>${r[c.key] ?? ""}</td>`).join("")}</tr>`;
+    }).join("");
+    document.getElementById("rowCountBadge").textContent = `Extracted Rows: ${extractedRows.length}`;
+  }
+
+  function renderColumnArrangeList() {
+    document.getElementById("colArrangeList").innerHTML = COLUMNS_CONFIG.map((col, idx) => `
+      <div class="col-arrange-item">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">
+          <input type="checkbox" style="width:auto;" ${col.enabled ? "checked" : ""} onchange="COLUMNS_CONFIG[${idx}].enabled=this.checked;renderResultsTable()" />
+          <span>${idx + 1}. ${col.label}</span>
+        </label>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-secondary btn-sm" ${idx === 0 ? "disabled" : ""} onclick="moveCol(${idx}, -1)">▲</button>
+          <button class="btn btn-secondary btn-sm" ${idx === COLUMNS_CONFIG.length - 1 ? "disabled" : ""} onclick="moveCol(${idx}, 1)">▼</button>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  function moveCol(idx, dir) {
+    const target = idx + dir;
+    if (target < 0 || target >= COLUMNS_CONFIG.length) return;
+    [COLUMNS_CONFIG[idx], COLUMNS_CONFIG[target]] = [COLUMNS_CONFIG[target], COLUMNS_CONFIG[idx]];
+    renderColumnArrangeList();
+    renderResultsTable();
+  }
+
+  function openColumnModal() {
+    pendingExportFormat = null;
+    document.getElementById("modalExportBtn").classList.add("hidden");
+    renderColumnArrangeList();
+    document.getElementById("columnModal").classList.remove("hidden");
+  }
+
+  function openColumnModalAndExport(fmt) {
+    if (!extractedRows.length) return alert("Export karne ke liye data nahi hai.");
+    pendingExportFormat = fmt;
+    document.getElementById("modalExportBtn").classList.remove("hidden");
+    renderColumnArrangeList();
+    document.getElementById("columnModal").classList.remove("hidden");
+  }
+
+  function closeColumnModal() {
+    document.getElementById("columnModal").classList.add("hidden");
+  }
+
+  function confirmArrangedExport() {
+    const fmt = pendingExportFormat || "xlsx";
+    closeColumnModal();
+    const activeCols = COLUMNS_CONFIG.filter(c => c.enabled);
+    const matrix = [
+      activeCols.map(c => c.label),
+      ...extractedRows.map(raw => {
+        const r = sanitizeRow(raw);
+        return activeCols.map(c => r[c.key] ?? "");
+      })
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(matrix);
+    if (fmt === "csv") {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([XLSX.utils.sheet_to_csv(ws)], { type: "text/csv;charset=utf-8;" }));
+      a.download = `books_${selectedMarketplace}_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+    } else {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Extracted_Books");
+      XLSX.writeFile(wb, `books_${selectedMarketplace}_${new Date().toISOString().slice(0,10)}.xlsx`);
+    }
+  }
+
+  async function resumeCheckpoint() {
+    try {
+      const d = await (await fetch(`${API_BASE}/checkpoint`)).json();
+      if (d.rows && d.rows.length) {
+        extractedRows = d.rows.map(sanitizeRow);
+        localStorage.setItem("book_rows_v33", JSON.stringify(extractedRows));
+        renderResultsTable();
+      }
+    } catch (e) {}
+  }
+
+  async function resetAllRecords() {
+    extractedRows = [];
+    localStorage.removeItem("book_rows_v33");
+    renderResultsTable();
+    try { await fetch(`${API_BASE}/checkpoint`, { method: "DELETE" }); } catch (e) {}
+  }
+
+    let top100InRows = [], top100ComRows = [], top100Poll = null;
+
+  async function runTop100Books() {
+    const ok = await checkHelper(false);
+    if (!ok) return alert("Local server offline hai!");
+    const resp = await fetch(`${API_BASE}/top100/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ browser: selectedBrowser, headless: backgroundBrowserEnabled, limit: 100 }),
+    });
+    if (!resp.ok) return alert((await resp.json()).detail || "Top 100 start failed");
+    if (top100Poll) clearInterval(top100Poll);
+    top100Poll = setInterval(async () => {
+      try {
+        const st = await (await fetch(`${API_BASE}/top100/progress`)).json();
+        document.getElementById("top100StatusPill").textContent = st.status_msg || "Running...";
+        top100InRows = st.in_rows || [];
+        top100ComRows = st.com_rows || [];
+        if (!st.running) {
+          clearInterval(top100Poll);
+          top100Poll = null;
+        }
+      } catch (e) {}
+    }, 1500);
+  }
+
+  function exportTop100Excel() {
+    if (!top100InRows.length && !top100ComRows.length) return alert("Pehle Top 1-100 run karein.");
+    const headers = ["ISBN-13", "ISBN-10", "Title", "Author", "Publisher", "Pub Date", "Binding", "Sales Rank", "Currency", "Price", "Weight", "URL"];
+    const toSheet = (rows) => XLSX.utils.aoa_to_sheet([
+      headers,
+      ...rows.map(r => [r.isbn13, r.isbn10, r.title, r.author, r.publisher, r.pub_date, r.binding, r.sales_rank, r.currency, r.price, r.weight, r.url])
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, toSheet(top100InRows), "amazon.in");
+    XLSX.utils.book_append_sheet(wb, toSheet(top100ComRows), "amazon.com");
+    XLSX.writeFile(wb, `amazon_top100_books_${new Date().toISOString().slice(0,10)}.xlsx`);
+  }
+
+  let stockMap = {};
+  let scanOk = 0, scanReject = 0;
+
+  const stockMasterMap = new Map();
+  const packingRowsBySeries = new Map();
+  const checkedBoxesList = [];
+  const boxRecentScans = new Map();
+  const BOX_SCAN_COOLDOWN_MS = 3000;
+  let activeBox = null;
+  let scannedInActiveBox = [];
+  let boxCamStream = null;
+  let boxCamRaf = null;
+  let boxTorchState = false;
+  let lastStockSyncVer = 0;
+  let lastPackingSyncVer = 0;
+
+  function cleanCodeToken(v) {
+    return String(v || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  }
+
+  function isValidFullBookCode(raw) {
+    const tok = cleanCodeToken(raw);
+    if (/^(?:978|979)\d{10}$/.test(tok)) return tok;
+    if (/^\d{9}[\dX]$/.test(tok)) return tok;
+    if (/^X00[A-Z0-9]{7}$/.test(tok)) return tok;
+    return "";
+  }
+
+  function splitDelimitedLine(line) {
+    return line.includes("\t") ? line.split("\t") : line.split(",");
+  }
+
+  function parseStockText(rawText) {
+    const lines = String(rawText || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    let count = 0;
+    for (const ln of lines) {
+      const cols = splitDelimitedLine(ln);
+      const code = isValidFullBookCode(cols[0]);
+      if (!code) continue;
+      const wh02 = Number(String(cols[6] ?? "0").replace(/[^0-9.-]/g, "")) || 0;
+      const wh03 = Number(String(cols[7] ?? "0").replace(/[^0-9.-]/g, "")) || 0;
+      const totStr = String(cols[8] ?? "").replace(/[^0-9.-]/g, "");
+      const totalStock = totStr !== "" ? (Number(totStr) || 0) : (wh02 + wh03);
+      stockMasterMap.set(code, {
+        isbn: code,
+        location: cleanStr(cols[1] ?? ""),
+        restriction: cleanStr(cols[2] ?? ""),
+        title: cleanStr(cols[3] ?? ""),
+        author: cleanStr(cols[4] ?? ""),
+        publisher: cleanStr(cols[5] ?? ""),
+        wh02,
+        wh03,
+        totalStock
+      });
+      count++;
+    }
+    const badge = document.getElementById("stockCountBadge");
+    if (badge) badge.textContent = `${stockMasterMap.size.toLocaleString()} Stock ISBNs`;
+    const st = document.getElementById("fileUploadStatus");
+    if (st) st.textContent = `Stock Master loaded: ${count.toLocaleString()} valid ISBN rows.`;
+  }
+
+  function parsePackingText(rawText) {
+    const lines = String(rawText || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    packingRowsBySeries.clear();
+    let rowCount = 0;
+    for (const ln of lines) {
+      const cols = splitDelimitedLine(ln);
+      const series = cleanStr(cols[3] ?? "").toUpperCase();
+      const scanCode = cleanCodeToken(cols[4] ?? "");
+      if (!series || !scanCode || /^BOX\s*SERIES$/i.test(series)) continue;
+      const record = {
+        date: cleanStr(cols[0] ?? ""),
+        packingPerson: cleanStr(cols[1] ?? ""),
+        boxNo: cleanStr(cols[2] ?? ""),
+        boxSeries: series,
+        scanIsbn: scanCode,
+        qty: Number(String(cols[5] ?? "0").replace(/[^0-9.-]/g, "")) || 0,
+        weight: cleanStr(cols[6] ?? ""),
+        location: cleanStr(cols[9] ?? ""),
+        fnskuTitle: cleanStr(cols[12] ?? ""),
+        caseQty: Math.max(1, Number(String(cols[19] ?? cols[5] ?? "1").replace(/[^0-9.-]/g, "")) || 1),
+        colZNote: cleanStr(cols[25] ?? "")
+      };
+      if (!packingRowsBySeries.has(series)) packingRowsBySeries.set(series, []);
+      packingRowsBySeries.get(series).push(record);
+      rowCount++;
+    }
+    const badge = document.getElementById("packingSheetBadge");
+    if (badge) badge.textContent = `${rowCount.toLocaleString()} Packing Rows (${packingRowsBySeries.size} Boxes)`;
+    const st = document.getElementById("fileUploadStatus");
+    if (st) st.textContent = `Packing sheet loaded: ${rowCount.toLocaleString()} rows across ${packingRowsBySeries.size} box series.`;
+  }
+
+  async function postLargeFileToServer(file) {
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await fetch(`${API_BASE}/files/large-upload`, { method: "POST", body: fd });
+      if (res.ok) {
+        const info = await res.json();
+        const st = document.getElementById("fileUploadStatus");
+        if (st) st.textContent = `Uploaded ${info.filename} (${info.size_mb} MB, ${info.row_count} rows).`;
+      }
+    } catch (_) {}
+  }
+
+  function readSpreadsheetOrText(file, onLoadedText) {
+    const name = (file && file.name ? file.name : "").toLowerCase();
+    const isExcel = name.endsWith(".xlsx") || name.endsWith(".xls");
+    if (isExcel && typeof XLSX !== "undefined") {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const wb = XLSX.read(data, { type: "array" });
+          const firstSheet = wb.SheetNames && wb.SheetNames[0];
+          const csvText = firstSheet ? XLSX.utils.sheet_to_csv(wb.Sheets[firstSheet], { FS: "\t" }) : "";
+          onLoadedText(csvText);
+        } catch (err) {
+          alert("Excel file read error: " + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => onLoadedText(reader.result || "");
+    reader.readAsText(file);
+  }
+
+  function onStockFileSelected(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    postLargeFileToServer(file);
+    readSpreadsheetOrText(file, (txt) => parseStockText(txt));
+  }
+
+  function onPackingFileSelected(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    postLargeFileToServer(file);
+    readSpreadsheetOrText(file, (txt) => parsePackingText(txt));
+  }
+
+  function clearWarehouseMasterData() {
+    stockMasterMap.clear();
+    packingRowsBySeries.clear();
+    const sBadge = document.getElementById("stockCountBadge");
+    const pBadge = document.getElementById("packingSheetBadge");
+    if (sBadge) sBadge.textContent = "0 Stock ISBNs";
+    if (pBadge) pBadge.textContent = "0 Packing Rows";
+    const st = document.getElementById("fileUploadStatus");
+    if (st) st.textContent = "Stock Master & Packing Sheet cleared.";
+  }
+
+  function openBoxSeries(rawSeries) {
+    const key = cleanStr(rawSeries || "").toUpperCase();
+    if (!key) return;
+    const rows = packingRowsBySeries.get(key);
+    const msgEl = document.getElementById("boxScanMsg");
+    if (!rows || !rows.length) {
+      if (msgEl) msgEl.textContent = `Box Series "${key}" packing sheet mein nahi mila.`;
+      return;
+    }
+    const primary = rows[0];
+    const stockEntry = stockMasterMap.get(primary.scanIsbn) || null;
+    activeBox = {
+      ...primary,
+      expectedCodes: new Set(rows.map(r => r.scanIsbn)),
+      stockMasterQty: stockEntry ? stockEntry.totalStock : "N/A",
+      resolvedTitle: primary.fnskuTitle || (stockEntry ? stockEntry.title : "")
+    };
+    scannedInActiveBox = [];
+    document.getElementById("physTitleOk").checked = false;
+    document.getElementById("physWeightOk").checked = false;
+    document.getElementById("physDamageOk").checked = false;
+    document.getElementById("qcRemarkInput").value = primary.colZNote || "";
+    const bBadge = document.getElementById("activeBoxBadge");
+    if (bBadge) bBadge.textContent = `Box ${activeBox.boxSeries}`;
+    renderActiveBoxCard();
+    if (msgEl) msgEl.textContent = `Opened Box ${activeBox.boxSeries}: Scan ${activeBox.caseQty} label(s) matching ${activeBox.scanIsbn}.`;
+    const inp = document.getElementById("boxLabelScanInput");
+    if (inp) inp.focus();
+  }
+
+  function renderActiveBoxCard() {
+    const el = document.getElementById("activeBoxCard");
+    if (!el) return;
+    if (!activeBox) {
+      el.textContent = "No Box Series selected yet.";
+      return;
+    }
+    const matchedCount = scannedInActiveBox.filter(s => s.matched).length;
+    el.innerHTML = `
+      <div><b>Box Series:</b> ${activeBox.boxSeries} &nbsp;|&nbsp; <b>Title:</b> ${activeBox.resolvedTitle || "-"}</div>
+      <div><b>Packing Person:</b> ${activeBox.packingPerson || "-"} &nbsp;|&nbsp; <b>Scan ISBN / FNSKU:</b> ${activeBox.scanIsbn}</div>
+      <div><b>QTY:</b> ${activeBox.qty} &nbsp;|&nbsp; <b>Case QTY:</b> ${activeBox.caseQty} &nbsp;|&nbsp; <b>Matched Scans:</b> <b style="color:${matchedCount >= activeBox.caseQty ? '#34d399' : '#fbbf24'}">${matchedCount} / ${activeBox.caseQty}</b></div>
+      <div><b>Weight:</b> ${activeBox.weight || "-"} &nbsp;|&nbsp; <b>Location:</b> ${activeBox.location || "-"} &nbsp;|&nbsp; <b>Stock Master:</b> ${activeBox.stockMasterQty}${activeBox.colZNote ? ` &nbsp;|&nbsp; <b>Col Z:</b> ${activeBox.colZNote}` : ""}</div>
+    `;
+  }
+
+  function handleBoxLabelScan(rawVal) {
+    const inp = document.getElementById("boxLabelScanInput");
+    if (inp) inp.value = "";
+    const msgEl = document.getElementById("boxScanMsg");
+    if (!activeBox) {
+      if (msgEl) msgEl.textContent = "Pehle Box Series open karein.";
+      return;
+    }
+    const code = isValidFullBookCode(rawVal);
+    if (!code) {
+      if (msgEl) msgEl.textContent = "Adha/incomplete code ignore kiya gaya. Poora ISBN ya FNSKU scan karein.";
+      return;
+    }
+    const now = Date.now();
+    const prev = boxRecentScans.get(code) || 0;
+    if (now - prev < BOX_SCAN_COOLDOWN_MS) {
+      if (msgEl) msgEl.textContent = `3s cooldown active: ${code} repeat scan block kiya gaya.`;
+      return;
+    }
+    boxRecentScans.set(code, now);
+    const matched = activeBox.expectedCodes.has(code) || code === activeBox.scanIsbn;
+    scannedInActiveBox.push({ code, matched });
+    renderActiveBoxCard();
+    const matchedCount = scannedInActiveBox.filter(x => x.matched).length;
+    if (msgEl) {
+      msgEl.textContent = matched
+        ? `MATCHED (${matchedCount}/${activeBox.caseQty}): ${code}`
+        : `MISMATCH! Scanned ${code}, expected ${activeBox.scanIsbn} (${matchedCount}/${activeBox.caseQty})`;
+    }
+  }
+
+  async function confirmBoxQcOk() {
+    if (!activeBox) return alert("Pehle Box Series open karein.");
+    const matchedCount = scannedInActiveBox.filter(x => x.matched).length;
+    const caseOk = matchedCount === activeBox.caseQty;
+    const titleOk = document.getElementById("physTitleOk").checked;
+    const weightOk = document.getElementById("physWeightOk").checked;
+    const damageOk = document.getElementById("physDamageOk").checked;
+    const remark = cleanStr(document.getElementById("qcRemarkInput").value);
+    const qcStatus = (caseOk && titleOk && weightOk && damageOk)
+      ? "OK"
+      : `CHECK (${matchedCount}/${activeBox.caseQty} scans, Title:${titleOk ? "OK" : "NO"}, Wt:${weightOk ? "OK" : "NO"}, Dmg:${damageOk ? "OK" : "NO"})`;
+
+    const record = {
+      boxSeries: activeBox.boxSeries,
+      title: activeBox.resolvedTitle,
+      packingPerson: activeBox.packingPerson,
+      scanIsbn: activeBox.scanIsbn,
+      qty: activeBox.qty,
+      caseQty: activeBox.caseQty,
+      matchedScans: matchedCount,
+      weight: activeBox.weight,
+      location: activeBox.location,
+      stockMaster: activeBox.stockMasterQty,
+      qcStatus,
+      remark
+    };
+    checkedBoxesList.unshift(record);
+    renderCheckedBoxesTable();
+    try {
+      await fetch(`${API_BASE}/packing/qc-record`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ record })
+      });
+    } catch (_) {}
+  }
+
+  function renderCheckedBoxesTable() {
+    const badge = document.getElementById("checkedBoxesBadge");
+    if (badge) badge.textContent = `${checkedBoxesList.length} Checked Boxes`;
+    const tb = document.getElementById("checkedBoxesBody");
+    if (!tb) return;
+    tb.innerHTML = checkedBoxesList.map((r, idx) => `
+      <tr>
+        <td><b>${r.boxSeries}</b></td>
+        <td>${r.title || "-"}</td>
+        <td>${r.packingPerson || "-"}</td>
+        <td>${r.scanIsbn}</td>
+        <td>${r.qty}</td>
+        <td>${r.caseQty}</td>
+        <td>${r.matchedScans}</td>
+        <td>${r.weight || "-"}</td>
+        <td>${r.location || "-"}</td>
+        <td>${r.stockMaster}</td>
+        <td>${r.qcStatus}${r.remark ? ` — ${r.remark}` : ""}</td>
+        <td><button class="btn btn-secondary btn-sm" onclick="editCheckedBox(${idx})">Edit</button></td>
+      </tr>
+    `).join("");
+  }
+
+  function editCheckedBox(idx) {
+    const r = checkedBoxesList[idx];
+    if (!r) return;
+    const st = prompt("QC Status (OK / CHECK / HOLD):", r.qcStatus);
+    if (st === null) return;
+    const rem = prompt("Remark:", r.remark || "");
+    if (rem === null) return;
+    const loc = prompt("Location:", r.location || "");
+    if (loc === null) return;
+    r.qcStatus = cleanStr(st) || r.qcStatus;
+    r.remark = cleanStr(rem);
+    r.location = cleanStr(loc);
+    renderCheckedBoxesTable();
+  }
+
+  function exportCheckedBoxesCsv() {
+    if (!checkedBoxesList.length) return alert("Export karne ke liye checked boxes nahi hain.");
+    const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const headers = ["Box Series", "Title", "Packing Person", "Scan ISBN", "QTY", "Case QTY", "Matched Scans", "Weight", "Location", "Stock Master", "QC Status", "Remark"];
+    const lines = checkedBoxesList.map(r => [
+      r.boxSeries, r.title, r.packingPerson, `="${r.scanIsbn}"`, r.qty, r.caseQty, r.matchedScans, r.weight, r.location, r.stockMaster, r.qcStatus, r.remark
+    ].map(esc).join(","));
+    const blob = new Blob(["\uFEFF" + [headers.map(esc).join(","), ...lines].join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `packing_box_qc_${new Date().toISOString().slice(0,10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function uploadFinalStockMaster() {
+    const items = Array.from(stockMasterMap.values());
+    try {
+      const res = await fetch(`${API_BASE}/stock/bulk-upload`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items, replace_existing: true })
+      });
+      const data = await res.json();
+      const st = document.getElementById("fileUploadStatus");
+      if (st) st.textContent = `Final stock uploaded: ${data.loaded} ISBNs (v${data.version}).`;
+    } catch (err) {
+      alert("Final stock upload error: " + err.message);
+    }
+  }
+
+  async function syncWarehouseNow() {
+    const pill = document.getElementById("syncPill");
+    try {
+      const [sRes, pRes] = await Promise.all([
+        fetch(`${API_BASE}/stock/sync?since=${lastStockSyncVer}`),
+        fetch(`${API_BASE}/packing/sync?since=${lastPackingSyncVer}`)
+      ]);
+      if (sRes.ok) {
+        const sd = await sRes.json();
+        lastStockSyncVer = sd.version || lastStockSyncVer;
+        for (const u of (sd.updates || [])) {
+          const code = cleanCodeToken(u.isbn);
+          if (code && stockMasterMap.has(code)) {
+            const cur = stockMasterMap.get(code);
+            stockMasterMap.set(code, { ...cur, totalStock: u.total_stock ?? cur.totalStock, location: u.location ?? cur.location });
+          }
+        }
+      }
+      if (pRes.ok) {
+        const pd = await pRes.json();
+        lastPackingSyncVer = pd.version || lastPackingSyncVer;
+      }
+      if (pill) pill.textContent = `Sync: OK (S:v${lastStockSyncVer} / P:v${lastPackingSyncVer})`;
+    } catch (_) {
+      if (pill) pill.textContent = "Sync: Retrying (5s)";
+    }
+  }
+
+  setInterval(syncWarehouseNow, 5000);
+
+  async function toggleBoxCamera() {
+    const wrap = document.getElementById("boxCamWrap");
+    const vid = document.getElementById("boxCamVideo");
+    const torchBtn = document.getElementById("boxTorchBtn");
+    if (boxCamStream) {
+      if (boxCamRaf) cancelAnimationFrame(boxCamRaf);
+      boxCamStream.getTracks().forEach(t => t.stop());
+      boxCamStream = null;
+      boxTorchState = false;
+      if (torchBtn) torchBtn.disabled = true;
+      if (wrap) wrap.classList.add("hidden");
+      return;
+    }
+    boxCamStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    if (vid) vid.srcObject = boxCamStream;
+    if (wrap) wrap.classList.remove("hidden");
+    const track = boxCamStream.getVideoTracks()[0];
+    const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+    if (torchBtn) torchBtn.disabled = !caps.torch;
+
+    if ("BarcodeDetector" in window) {
+      const det = new BarcodeDetector({ formats: ["ean_13", "ean_8", "code_128", "upc_a", "upc_e"] });
+      const loop = async () => {
+        if (!boxCamStream) return;
+        try {
+          if (vid && vid.readyState >= 2) {
+            const codes = await det.detect(vid);
+            for (const c of codes) {
+              const valid = isValidFullBookCode(c.rawValue);
+              if (valid) {
+                handleBoxLabelScan(valid);
+                break;
+              }
+            }
+          }
+        } catch (_) {}
+        boxCamRaf = requestAnimationFrame(loop);
+      };
+      boxCamRaf = requestAnimationFrame(loop);
+    }
+  }
+
+  async function toggleBoxTorch() {
+    if (!boxCamStream) return;
+    const track = boxCamStream.getVideoTracks()[0];
+    if (track && track.applyConstraints) {
+      boxTorchState = !boxTorchState;
+      await track.applyConstraints({ advanced: [{ torch: boxTorchState }] });
+    }
+  }
+
+  updateAllCounters();
+  renderResultsTable();
+bootSession();
+</script>
+</body>
+</html>
