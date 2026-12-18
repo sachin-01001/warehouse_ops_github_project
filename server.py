@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from fastapi.responses import html responses
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 import openpyxl
 
