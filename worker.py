@@ -1149,40 +1149,132 @@ def parse_product_page_dom(html: str, url: str, marketplace: str, source_tag: st
 
 
 def parse_generic_book_page(html: str, url: str, source_tag: str = "") -> Optional[Dict[str, Any]]:
-    """Fallback metadata extractor for non-Amazon publisher / vendor book links."""
+    """Fallback metadata extractor for non-Amazon publisher / vendor book links.
+    Enhanced to parse JSON‑LD / OpenGraph data for better author, publisher, ISBN, date, etc.
+    """
     soup = BeautifulSoup(html, "lxml")
+    # --- Title extraction (same as before) ---
     title = ""
     og_t = soup.select_one("meta[property='og:title']")
     if og_t and og_t.get("content"):
         title = clean_str(og_t["content"])
-    if not title and soup.select_one("h1"):
-        title = clean_str(soup.select_one("h1").get_text(" ", strip=True))
+    if not title:
+        h1 = soup.select_one("h1")
+        if h1:
+            title = clean_str(h1.get_text(" ", strip=True))
     if not title and soup.title:
         title = clean_str(soup.title.get_text(" ", strip=True))
     if not title:
         return None
+
     full_txt = clean_str(soup.get_text(" ", strip=True))
+    host = urlparse(url).netloc.lower()
+    currency = "INR" if ("₹" in full_txt[:3000] or ".in" in host) else "USD"
+
+    # --- Basic regex extraction (ISBN‑13, dimensions, price) ---
     m_i13 = re.search(r"\b(97[89][\d\-]{10,16})\b", full_txt)
     isbn13 = re.sub(r"[^0-9]", "", m_i13.group(1))[:13] if m_i13 else ""
+    # Try ISBN‑10 as well
+    isbn10 = ""
+    if not isbn13:
+        m_i10 = re.search(r"\b(\d{9}[\dXx])\b", full_txt)
+        if m_i10:
+            isbn10 = clean_isbn(m_i10.group(1))
+    else:
+        isbn10 = isbn13_to_10(isbn13)
+
     m_dim = re.search(r"Dimensions\s*[:\-]\s*([0-9]+(?:\.[0-9]+)?\s*x\s*[0-9]+(?:\.[0-9]+)?\s*x\s*[0-9]+(?:\.[0-9]+)?(?:\s*(?:inches|in|cm|mm))?)", full_txt, re.I)
     dimensions = clean_str(m_dim.group(1)) if m_dim else ""
     m_price = re.search(r"(?:₹|\$|£|€|INR|USD)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", full_txt)
     price = m_price.group(1).replace(",", "") if m_price else ""
-    host = urlparse(url).netloc.lower()
-    currency = "INR" if ("₹" in full_txt[:3000] or ".in" in host) else "USD"
+
+    # --- Enhanced extraction via JSON‑LD (application/ld+json) ---
+    author = ""
+    publisher = host
+    pub_date = ""
+    binding = "Paperback"
+    pages = ""
+    language = ""
+    is_product_page = False
+    for script in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(script.string)
+        except Exception:
+            continue
+        # JSON‑LD can be a list or a single dict
+        items = data if isinstance(data, list) else [data]
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            # Look for a Book type
+            if item.get("@type") == "Book" or (isinstance(item.get("@type"), list) and "Book" in item.get("@type")):
+                is_product_page = True
+                # Title
+                if not title and item.get("name"):
+                    title = clean_str(item.get("name"))
+                # Author(s)
+                if not author and item.get("author"):
+                    if isinstance(item["author"], list):
+                        author = ", ".join([clean_str(a.get("name", "")) for a in item["author"] if isinstance(a, dict)])
+                    elif isinstance(item["author"], dict):
+                        author = clean_str(item["author"].get("name", ""))
+                    else:
+                        author = clean_str(str(item["author"]))
+                # ISBN (may be isbn13 or isbn10)
+                if not isbn13 and item.get("isbn"):
+                    possible = clean_isbn(item["isbn"])
+                    if len(possible) == 13:
+                        isbn13 = possible
+                        isbn10 = isbn13_to_10(isbn13)
+                    elif len(possible) == 10:
+                        isbn10 = possible
+                # Publisher
+                if item.get("publisher"):
+                    if isinstance(item["publisher"], dict):
+                        publisher = clean_str(item["publisher"].get("name", host))
+                    else:
+                        publisher = clean_str(str(item["publisher"]))
+                # Publication date
+                if item.get("datePublished"):
+                    pub_date = clean_str(item["datePublished"])
+                # Binding / format
+                if item.get("bookFormat"):
+                    binding = clean_str(item["bookFormat"]).replace("http://schema.org/", "")
+                # Number of pages
+                if item.get("numberOfPages"):
+                    pages = str(item["numberOfPages"])
+                # Language
+                if item.get("inLanguage"):
+                    language = clean_str(item["inLanguage"]) if isinstance(item["inLanguage"], str) else clean_str(item["inLanguage"].get("name", ""))
+                # Break after first matching Book block
+                break
+        # If we already got most fields, stop scanning further scripts
+        if author or isbn13 or isbn10:
+            break
+
+    # If not a JSON-LD Book page and it's a long list, don't treat as product
+    if not is_product_page and len(full_txt) > 20000:
+        return None
+
+    # --- Fallback author from meta tags if still missing ---
+    if not author:
+        og_a = soup.select_one("meta[property='og:author']") or soup.select_one("meta[name='author']")
+        if og_a and og_a.get("content"):
+            author = clean_str(og_a["content"])
+
     return {
         "isbn13": isbn13,
-        "isbn10": isbn13_to_10(isbn13) if len(isbn13) == 13 else "",
+        "isbn10": isbn10,
         "title": title,
-        "author": "",
-        "publisher": host,
-        "pub_date": "",
-        "binding": "Paperback",
-        "language": "",
+        "author": author,
+        "publisher": publisher,
+        "pub_date": pub_date,
+        "binding": binding,
+        "language": language,
         "sales_rank": "",
         "currency": currency,
         "price": price,
-        "pages": "",
+        "pages": pages,
         "weight": "",
         "marketplace": host,
         "url": url,
@@ -1402,6 +1494,75 @@ def extract_book_urls_from_listing_html(html: str, base_domain: str) -> List[str
                 book_urls.append(full)
 
     return book_urls
+
+
+def extract_generic_book_urls(html: str, base_domain: str) -> List[str]:
+    """Extract book/product detail URLs from non-Amazon vendor/publisher listing pages.
+    Handles common patterns:
+      - Goodreads: /book/show/<id>-<slug>
+      - Scholastic: /products/<slug> or ?product=<id>
+      - Simon & Schuster: book detail pages under /books/ or /product/
+    Returns absolute URLs deduplicated, preserving order.
+    """
+    soup = BeautifulSoup(html, "lxml")
+    book_urls: List[str] = []
+    seen = set()
+    host = urlparse(base_domain).netloc.lower()
+
+    def add_url(href: str):
+        if not href:
+            return
+        # Skip non-content links
+        skip = ["#", "mailto:", "tel:", "javascript:", "/cart", "/login", "/signin", "/search",
+                "/about", "/contact", "/help", "/faq", "/privacy", "/terms", "/cookie",
+                "/mylib", "/list", "/shelves", "/quotes", "/choiceawards", "/book/quotes",
+                "/review", "/author/", "/qa", "/groups", "/topic", "/search"]
+        low = href.lower()
+        if any(s in low for s in skip):
+            return
+        full = urljoin(base_domain, href).split("?")[0].split("#")[0]
+        parsed = urlparse(full)
+        if parsed.netloc.lower() != host:
+            return
+        # Book detail URL patterns
+        path = parsed.path.lower()
+        book_patterns = ["/book/show/", "/books/", "/products/", "/product/", "/book/", "/title/"]
+        if any(p in path for p in book_patterns):
+            if full not in seen:
+                seen.add(full)
+                book_urls.append(full)
+
+    # Collect all anchors that look like book/product detail links
+    for a in soup.select("a[href]"):
+        add_url(a.get("href", ""))
+
+    # Also handle data-href or data-url attributes
+    for el in soup.select("[data-href], [data-url]"):
+        add_url(el.get("data-href") or el.get("data-url"))
+
+    # Common product card wrappers for various vendors
+    for card in soup.select("article, .product-card, .book-card, .book-item, .item-card, [data-product-id], [data-book-id]"):
+        a = card.select_one("a[href]")
+        if a:
+            add_url(a.get("href", ""))
+
+    # Goodreads-specific: /book/show/ links on h2 or h3 cards
+    for sel in ["h2 a[href*='/book/show/']", "h3 a[href*='/book/show/']",
+                "a[href*='/book/show/']"]:
+        for a in soup.select(sel):
+            add_url(a.get("href", ""))
+
+    # Scholastic /products/ links
+    for a in soup.select("a[href*='/products/']"):
+        add_url(a.get("href", ""))
+
+    # Simon & Schuster book detail links
+    for a in soup.select("a[href*='/books/']"):
+        add_url(a.get("href", ""))
+
+    return book_urls
+
+
 def slide_and_harvest_carousel_books(page, base_domain: str, collected: List[str]) -> List[str]:
     for _ in range(8):
         slid = False
@@ -1663,6 +1824,7 @@ def run_extraction_worker(
                         html_now = page.content()
                         soup = BeautifulSoup(html_now, "lxml")
 
+                        # Amazon-specific extraction path
                         if soup.select_one("#productTitle") or soup.select_one("#ebooksProductTitle"):
                             binding_rows = extract_all_visible_bindings_from_current_page(
                                 page, link_domain, link_host, src, selected_fields
@@ -1673,9 +1835,26 @@ def run_extraction_worker(
                                 update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
                             break
 
-                        book_urls = extract_book_urls_from_listing_html(html_now, link_domain)
-                        book_urls = slide_and_harvest_carousel_books(page, link_domain, book_urls)
+                        # Improved Generic/Vendor Extraction Strategy
+                        # 1. Try to find book links first
+                        if "amazon." in link_host:
+                            book_urls = extract_book_urls_from_listing_html(html_now, link_domain)
+                            book_urls = slide_and_harvest_carousel_books(page, link_domain, book_urls)
+                        else:
+                            book_urls = extract_generic_book_urls(html_now, link_domain)
 
+                        # 2. If no book URLs found, maybe it's a single product page or listing without obvious cards
+                        if not book_urls:
+                            # Try parsing current page as a product page
+                            g_row = parse_generic_book_page(html_now, current_page_url, src)
+                            if g_row and g_row.get("title"):
+                                extracted_all.append(g_row)
+                                save_checkpoint_rows([g_row])
+                                update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
+                                _link_done = True
+                                break
+
+                        # 3. Process found book URLs
                         _prev_http = False
                         for b_idx, book_url in enumerate(book_urls):
                             if b_idx > 0:
@@ -1688,9 +1867,14 @@ def run_extraction_worker(
                             if binding_rows is None:
                                 if not safe_goto_url(page, book_url):
                                     continue
-                                binding_rows = extract_all_visible_bindings_from_current_page(
-                                    page, link_domain, link_host, src, selected_fields
-                                )
+                                # Use Amazon-specific extractor only for Amazon pages; otherwise generic
+                                if "amazon." in link_host:
+                                    binding_rows = extract_all_visible_bindings_from_current_page(
+                                        page, link_domain, link_host, src, selected_fields
+                                    )
+                                else:
+                                    g_row = parse_generic_book_page(page.content(), book_url, src)
+                                    binding_rows = [g_row] if g_row else []
                             if binding_rows:
                                 extracted_all.extend(binding_rows)
                                 save_checkpoint_rows(binding_rows)

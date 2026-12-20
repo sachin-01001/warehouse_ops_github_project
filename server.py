@@ -129,8 +129,10 @@ def resume_after_captcha():
 
 @app.post("/extract/start")
 def start_extraction(req: ExtractRequest):
-    if req.marketplace not in ("amazon.in", "amazon.com"):
-        raise HTTPException(status_code=400, detail="Marketplace must be amazon.in or amazon.com")
+    # Allow any marketplace so vendor/publisher links (Goodreads, Scholastic, Simon & Schuster, etc.)
+    # can be extracted via the generic book-page parser in worker.py.
+    if not req.marketplace or not isinstance(req.marketplace, str):
+        req.marketplace = "amazon.in"
     with PROGRESS_LOCK:
         if PROGRESS_STATE["running"]:
             raise HTTPException(status_code=409, detail="Extraction already running")

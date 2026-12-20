@@ -362,7 +362,8 @@
     <div class="nav-bar">
       <button class="nav-tab active" onclick="switchTab('extractorTab', this)">📚 Book Extractor (ISBN / Link / PDF / Title+Author)</button>
       <button class="nav-tab" onclick="switchTab('top100Tab', this)">🏆 Amazon Top 1-100 Sales Rank</button>
-      <button class="nav-tab" onclick="switchTab('warehouseTab', this)">🏭 Stock Master & Packing QC</button>
+      <button class="nav-tab" onclick="switchTab('stockTab', this)">📊 Stock Master & ISBN Check</button>
+      <button class="nav-tab" onclick="switchTab('qcTab', this)">✅ Packing Box QC & Scan</button>
       <button class="nav-tab admin-only" onclick="switchTab('adminTab', this)">⚙️ Admin Control & User Access</button>
     </div>
 
@@ -627,42 +628,102 @@
         </div>
       </div>
 
-      <!-- TAB 4: STOCK MASTER & PACKING BOX QC -->
-      <div id="warehouseTab" class="tab-panel hidden">
+      <!-- TAB 4: STOCK MASTER & ISBN CHECK -->
+      <div id="stockTab" class="tab-panel hidden">
         <div class="card" style="margin-bottom:14px;">
           <div class="card-header" style="flex-wrap:wrap;gap:8px;">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3>📦 Stock Master (90k+) & Packing Box QC</h3>
+              <h3>📊 Stock Master (90k+) & ISBN Stock Check</h3>
               <span id="stockCountBadge" class="pill">0 Stock ISBNs</span>
-              <span id="packingSheetBadge" class="pill">0 Packing Rows</span>
-              <span id="syncPill" class="pill pill-ok">Sync: 5s Active</span>
+              <span id="isbnChkBadge" class="pill">0 Checked ISBNs</span>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-secondary btn-sm" onclick="syncWarehouseNow()">🔄 Sync Now</button>
-              <button class="btn btn-success btn-sm" onclick="exportCheckedBoxesCsv()">📥 Export Checked Boxes</button>
+              <button class="btn btn-success btn-sm" onclick="exportIsbnCheckCsv()">📥 Export ISBN Check</button>
               <button class="btn btn-primary btn-sm" onclick="uploadFinalStockMaster()">⬆️ Final Stock Upload</button>
+              <button class="btn btn-danger btn-sm" onclick="clearIsbnCheck()">Clear Checked List</button>
             </div>
           </div>
-          <div id="fileUploadStatus" style="font-size:12.5px;color:var(--muted);">Upload Stock Master (90k+ ISBNs) and Packing Sheet before starting Box Series QC.</div>
+          <div id="stockFileStatus" style="font-size:12.5px;color:var(--muted);">Upload Stock Master (.xlsx/.csv/.tsv/.txt — ISBN, Location, Restriction, Title, Author, Publisher, WH02, WH03, Total Stock).</div>
         </div>
 
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h3>1. Large File Upload (Stock Master & Packing Sheet)</h3>
+              <h3>1. Stock Master Upload</h3>
               <span class="pill">90k+ Ready</span>
             </div>
             <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">Stock Master File (.xlsx / .xls / .csv / .tsv / .txt — ISBN, Location, Restriction, Title, Author, Publisher, WH02 Stock, WH03 Stock, WH Total Stock):</label>
             <input type="file" id="stockMasterFile" accept=".xlsx,.xls,.csv,.tsv,.txt" onchange="onStockFileSelected(event)" style="margin-bottom:10px;" />
 
-            <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">Packing Sheet File (.xlsx / .xls / .csv / .tsv / .txt — Col B Person, Col D Box Series, Col E Scan ISBN, Col F QTY, Col G Weight, Col J Location, Col M FNSKU Title, Col T Case QTY, Col Z QC Mark):</label>
-            <input type="file" id="packingSheetFile" accept=".xlsx,.xls,.csv,.tsv,.txt" onchange="onPackingFileSelected(event)" style="margin-bottom:10px;" />
-
-            <textarea id="stockPaste" rows="3" placeholder="Optional paste: Stock Master or Packing Sheet rows..."></textarea>
+            <textarea id="stockPaste" rows="3" placeholder="Optional paste: Stock Master rows..."></textarea>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
               <button class="btn btn-success btn-sm" onclick="parseStockText(document.getElementById('stockPaste').value)">Load Stock Text</button>
-              <button class="btn btn-secondary btn-sm" onclick="parsePackingText(document.getElementById('stockPaste').value)">Load Packing Text</button>
               <button class="btn btn-danger btn-sm" onclick="clearWarehouseMasterData()">Clear Loaded Data</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>2. ISBN Stock Check (Scan / Type & Enter)</h3>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <span id="isbnCountBadge" class="pill">0 Items</span>
+                <button class="btn btn-secondary btn-sm" onclick="toggleIsbnCamera()">📷 Scan Cam</button>
+                <button class="btn btn-secondary btn-sm" id="isbnTorchBtn" onclick="toggleIsbnTorch()" disabled>🔦 Torch</button>
+              </div>
+            </div>
+
+            <div id="isbnCamWrap" class="hidden" style="position:relative;margin-bottom:6px;height:96px;overflow:hidden;border-radius:8px;border:1px solid var(--border);background:#000;">
+              <video id="isbnCamVideo" autoplay playsinline muted style="width:100%;height:96px;object-fit:cover;"></video>
+              <div style="position:absolute;left:0;right:0;top:50%;height:2px;background:rgba(248,113,113,.85);box-shadow:0 0 8px #f87171;"></div>
+              <div id="isbnCamHud" style="position:absolute;left:6px;top:4px;font-size:11px;background:rgba(0,0,0,.6);color:#fff;padding:2px 6px;border-radius:6px;">Scanning ISBN…</div>
+            </div>
+
+            <input type="text" id="isbnChkInput" placeholder="ISBN ya barcode scan/type karo aur Enter dabayein (box series nahi chahiye)..." onkeydown="if(event.key==='Enter') handleIsbnCheckScan(this.value)" style="margin-top:8px;" />
+            <div id="isbnChkMsg" style="margin-top:6px;font-size:13px;color:var(--muted);">Same ISBN do baar scan hua to Scan Count badhega aur ⚠ DUPLICATE dikhega.</div>
+
+            <div class="table-wrap" style="margin-top:10px;max-height:400px;overflow:auto;">
+              <table>
+                <thead><tr>
+                  <th>#</th><th>ISBN</th><th>Title</th><th>Author</th><th>Publisher</th><th>Location</th><th>Restriction</th>
+                  <th>WH02</th><th>WH03</th><th>Total Stock</th><th>Scans</th><th>Manual Stock</th><th>Comment</th><th>Edit</th><th>Del</th>
+                </tr></thead>
+                <tbody id="isbnChkBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: PACKING BOX QC & SCAN -->
+      <div id="qcTab" class="tab-panel hidden">
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3>✅ Packing Box QC & Box Series Scan</h3>
+              <span id="packingSheetBadge" class="pill">0 Packing Rows</span>
+              <span id="checkedBoxesBadge" class="pill">0 Checked Boxes</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-sm" onclick="syncWarehouseNow()">🔄 Sync Now</button>
+              <button class="btn btn-success btn-sm" onclick="exportCheckedBoxesCsv()">📥 Export Checked Boxes</button>
+            </div>
+          </div>
+          <div id="packingFileStatus" style="font-size:12.5px;color:var(--muted);">Upload Packing Sheet (.xlsx/.csv/.tsv/.txt — Col B Person, Col D Box Series, Col E Scan ISBN, Col F QTY, Col G Weight, Col J Location, Col M FNSKU Title, Col T Case QTY, Col Z QC Mark).</div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3>1. Packing Sheet Upload</h3>
+              <span class="pill">90k+ Ready</span>
+            </div>
+            <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">Packing Sheet File (.xlsx / .xls / .csv / .tsv / .txt):</label>
+            <input type="file" id="packingSheetFile" accept=".xlsx,.xls,.csv,.tsv,.txt" onchange="onPackingFileSelected(event)" style="margin-bottom:10px;" />
+
+            <textarea id="packingPaste" rows="3" placeholder="Optional paste: Packing Sheet rows..."></textarea>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              <button class="btn btn-secondary btn-sm" onclick="parsePackingText(document.getElementById('packingPaste').value)">Load Packing Text</button>
             </div>
           </div>
 
@@ -685,29 +746,25 @@
               </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
-              <label style="font-size:12px;color:var(--muted);">Cam/Scanner target:</label>
-              <select id="scanTarget" style="padding:3px 6px;font-size:12px;" onchange="scanTargetChanged()">
-                <option value="qc">QC Box (box series ke saath)</option>
-                <option value="isbn">ISBN Stock Check (bina box series)</option>
-              </select>
+              <label style="font-size:12px;color:var(--muted);">Scan target:</label>
               <label style="font-size:12px;display:flex;gap:4px;align-items:center;"><input type="checkbox" id="scanSoundChk" checked /> Beep</label>
               <label style="font-size:12px;display:flex;gap:4px;align-items:center;"><input type="checkbox" id="scanVibChk" checked /> Vibrate</label>
             </div>
 
             <div style="display:flex;gap:8px;">
-              <input type="text" id="boxSeriesInput" placeholder="Enter Box Series (e.g. 1U / U1)..." onkeydown="if(event.key==='Enter') openBoxSeries(this.value)" />
+              <input type="text" id="boxSeriesInput" placeholder="Box Series (e.g. 1U / U1)..." onkeydown="if(event.key==='Enter') openBoxSeries(this.value)" />
               <button class="btn btn-primary btn-sm" onclick="openBoxSeries(document.getElementById('boxSeriesInput').value)">Open Box</button>
             </div>
 
-            <input type="text" id="boxLabelScanInput" style="margin-top:8px;" placeholder="Scan label (ISBN / FNSKU) inside opened box & press Enter..." onkeydown="if(event.key==='Enter') handleBoxLabelScan(this.value)" />
-            <div id="boxScanMsg" style="margin-top:6px;font-size:13px;color:var(--muted);">Open a Box Series to match scanned labels against Scan ISBN & Case QTY.</div>
+            <input type="text" id="boxLabelScanInput" style="margin-top:8px;" placeholder="Scan label (ISBN / FNSKU) inside opened box & Enter..." onkeydown="if(event.key==='Enter') handleBoxLabelScan(this.value)" />
+            <div id="boxScanMsg" style="margin-top:6px;font-size:13px;color:var(--muted);">Box series open karein aur labels scan karein.</div>
             <div id="boxScanList" style="margin-top:6px;max-height:130px;overflow:auto;font-size:12.5px;"></div>
           </div>
         </div>
 
         <div class="card" style="margin-top:14px;">
           <div class="card-header">
-            <h3>3. Active Box Details, Physical Check & QC OK</h3>
+            <h3>3. Active Box — Physical Check & QC OK</h3>
             <span id="activeBoxBadge" class="pill">No Box Open</span>
           </div>
           <div id="activeBoxCard" style="font-size:13px;line-height:1.65;color:var(--muted);">No Box Series selected yet.</div>
@@ -715,37 +772,15 @@
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physTitleOk" /> Title Physical Check</label>
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physWeightOk" /> Weight Physical Check</label>
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physDamageOk" /> No Physical Damage</label>
-            <input type="text" id="qcRemarkInput" placeholder="QC Remark / Manual Stock note..." style="max-width:260px;" />
-            <button class="btn btn-success btn-sm" onclick="confirmBoxQcOk()">✅ OK (Add Box to List)</button>
-          </div>
-        </div>
-
-        <div class="card" style="margin-top:14px;">
-          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
-            <h3>🔎 ISBN Stock Check (Add Packing — bina Box Series)</h3>
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              <span id="isbnChkBadge" class="pill">0 ISBN</span>
-              <button class="btn btn-success btn-sm" onclick="exportIsbnCheckCsv()">📥 Export ISBN Check</button>
-              <button class="btn btn-danger btn-sm" onclick="clearIsbnCheck()">Clear</button>
-            </div>
-          </div>
-          <input type="text" id="isbnChkInput" placeholder="ISBN scan/type karo (box series nahi chahiye) & Enter — Stock Master me dhundh kar data dikhega..." onkeydown="if(event.key==='Enter') handleIsbnCheckScan(this.value)" />
-          <div id="isbnChkMsg" style="margin-top:6px;font-size:13px;color:var(--muted);">Upar wala Stock Master file is check ka data hai. Same ISBN do baar scan hua to Scan Count badhega aur ⚠ DUPLICATE dikhega.</div>
-          <div class="table-wrap" style="margin-top:8px;max-height:360px;overflow:auto;">
-            <table>
-              <thead><tr>
-                <th>#</th><th>ISBN</th><th>Title</th><th>Author</th><th>Publisher</th><th>Location</th><th>Restriction</th>
-                <th>WH02</th><th>WH03</th><th>Total Stock</th><th>Scans</th><th>Manual Stock</th><th>Comment</th><th>Del</th>
-              </tr></thead>
-              <tbody id="isbnChkBody"></tbody>
-            </table>
+            <input type="text" id="qcRemarkInput" placeholder="QC Remark..." style="max-width:260px;" />
+            <button class="btn btn-success btn-sm" onclick="confirmBoxQcOk()">✅ OK (Add Box to QC List)</button>
           </div>
         </div>
 
         <div class="card" style="margin-top:14px;">
           <div class="card-header">
-            <h3>4. Checked Boxes List (Export to Mail Manager)</h3>
-            <span id="checkedBoxesBadge" class="pill">0 Checked Boxes</span>
+            <h3>4. Checked Boxes List (QC Approved)</h3>
+            <span id="qcBoxesBadge" class="pill">0 Boxes</span>
           </div>
           <div class="table-wrap">
             <table>
@@ -760,9 +795,9 @@
                   <th>Matched Scans</th>
                   <th>Weight</th>
                   <th>Location</th>
-                  <th>Stock Master</th>
                   <th>QC Status</th>
                   <th>Edit</th>
+                  <th>Del</th>
                 </tr>
               </thead>
               <tbody id="checkedBoxesBody"></tbody>
@@ -771,7 +806,7 @@
         </div>
       </div>
 
-      <!-- TAB 5: FULL ADMIN PANEL -->
+      <!-- TAB 6: FULL ADMIN PANEL -->
       <div id="adminTab" class="tab-panel hidden">
         <div class="card">
           <div class="card-header">
@@ -937,7 +972,8 @@
     const tabMap = [
       { id: "extractorTab", ok: !!perms.extractor },
       { id: "top100Tab", ok: !!perms.top100 },
-      { id: "warehouseTab", ok: !!perms.warehouse },
+      { id: "stockTab", ok: !!perms.warehouse },
+      { id: "qcTab", ok: !!perms.warehouse },
       { id: "adminTab", ok: !!perms.admin && user.role === "ADMIN" },
     ];
     const navBtns = document.querySelectorAll(".nav-tab");
@@ -2012,7 +2048,7 @@
     }
     const badge = document.getElementById("stockCountBadge");
     if (badge) badge.textContent = `${stockMasterMap.size.toLocaleString()} Stock ISBNs`;
-    const st = document.getElementById("fileUploadStatus");
+    const st = document.getElementById("stockFileStatus");
     if (st) st.textContent = `Stock Master loaded: ${count.toLocaleString()} valid ISBN rows.`;
   }
 
@@ -2044,18 +2080,18 @@
     }
     const badge = document.getElementById("packingSheetBadge");
     if (badge) badge.textContent = `${rowCount.toLocaleString()} Packing Rows (${packingRowsBySeries.size} Boxes)`;
-    const st = document.getElementById("fileUploadStatus");
+    const st = document.getElementById("packingFileStatus");
     if (st) st.textContent = `Packing sheet loaded: ${rowCount.toLocaleString()} rows across ${packingRowsBySeries.size} box series.`;
   }
 
-  async function postLargeFileToServer(file) {
+  async function postLargeFileToServer(file, type) {
     const fd = new FormData();
     fd.append("file", file);
     try {
       const res = await fetch(`${API_BASE}/files/large-upload`, { method: "POST", body: fd });
       if (res.ok) {
         const info = await res.json();
-        const st = document.getElementById("fileUploadStatus");
+        const st = document.getElementById(type === "stock" ? "stockFileStatus" : "packingFileStatus");
         if (st) st.textContent = `Uploaded ${info.filename} (${info.size_mb} MB, ${info.row_count} rows).`;
       }
     } catch (_) {}
@@ -2088,14 +2124,14 @@
   function onStockFileSelected(ev) {
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
-    postLargeFileToServer(file);
+    postLargeFileToServer(file, "stock");
     readSpreadsheetOrText(file, (txt) => parseStockText(txt));
   }
 
   function onPackingFileSelected(ev) {
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
-    postLargeFileToServer(file);
+    postLargeFileToServer(file, "packing");
     readSpreadsheetOrText(file, (txt) => parsePackingText(txt));
   }
 
@@ -2106,8 +2142,10 @@
     const pBadge = document.getElementById("packingSheetBadge");
     if (sBadge) sBadge.textContent = "0 Stock ISBNs";
     if (pBadge) pBadge.textContent = "0 Packing Rows";
-    const st = document.getElementById("fileUploadStatus");
-    if (st) st.textContent = "Stock Master & Packing Sheet cleared.";
+    const st1 = document.getElementById("stockFileStatus");
+    if (st1) st1.textContent = "Stock Master cleared.";
+    const st2 = document.getElementById("packingFileStatus");
+    if (st2) st2.textContent = "Packing Sheet cleared.";
   }
 
   let _audioCtx = null;
@@ -2131,7 +2169,9 @@
   }
   function esc_(v) { return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
   function scanTargetChanged() {
-    const t = document.getElementById("scanTarget").value;
+    const sel = document.getElementById("scanTarget");
+    if (!sel) return;
+    const t = sel.value;
     const hud = document.getElementById("boxCamHud");
     if (hud) hud.textContent = t === "isbn" ? "ISBN Check" : "QC Box";
   }
@@ -2216,15 +2256,28 @@
         <td>${esc_(r.location)}</td><td>${esc_(r.restriction)}</td>
         <td>${esc_(r.wh02)}</td><td>${esc_(r.wh03)}</td><td><b>${esc_(r.totalStock)}</b></td>
         <td>${r.scanCount > 1 ? `<b style="color:#fbbf24;">⚠ ${r.scanCount}</b>` : r.scanCount}</td>
-        <td><input type="number" value="${esc_(r.manualStock)}" style="width:80px;padding:3px 5px;" onchange="isbnChkEdit('${r.code}','manualStock',this.value)" /></td>
-        <td><input type="text" value="${esc_(r.comment)}" style="min-width:140px;padding:3px 5px;" onchange="isbnChkEdit('${r.code}','comment',this.value)" /></td>
-        <td><button class="btn btn-danger btn-sm" onclick="isbnChkDelete('${r.code}')">✕</button></td>
+        <td><input type="number" value="${esc_(r.manualStock)}" style="width:80px;padding:3px 5px;" onchange="editIsbnCheck('${r.code}','manualStock',this.value)" /></td>
+        <td><input type="text" value="${esc_(r.comment)}" style="min-width:140px;padding:3px 5px;" onchange="editIsbnCheck('${r.code}','comment',this.value)" /></td>
+        <td><button class="btn btn-danger btn-sm" onclick="deleteIsbnCheck('${r.code}')">✕</button></td>
+        <td><button class="btn btn-secondary btn-sm" onclick="editIsbnCheck('${r.code}','manualStock',prompt('Manual Stock:', r.manualStock || ''))">E</button></td>
+        <td><button class="btn btn-secondary btn-sm" onclick="editIsbnCheck('${r.code}','comment',prompt('Comment:', r.comment || ''))">C</button></td>
       </tr>`).join("");
   }
-  function isbnChkEdit(code, f, v) { const r = isbnCheckList.find(x => x.code === code); if (r) { r[f] = f === "comment" ? cleanStr(v) : v; r.lastAt = Date.now(); } }
-  function isbnChkDelete(code) {
+  function editIsbnCheck(code, field, value) {
+    const r = isbnCheckList.find(x => x.code === code);
+    if (!r) return;
+    if (field === "comment") r.comment = cleanStr(value || "");
+    else r.manualStock = value;
+    r.lastAt = Date.now();
+    renderIsbnCheck();
+  }
+  function deleteIsbnCheck(code) {
     const i = isbnCheckList.findIndex(x => x.code === code);
-    if (i >= 0) { isbnCheckList.splice(i, 1); isbnChkRecent.delete(code); renderIsbnCheck(); }
+    if (i >= 0) {
+      isbnCheckList.splice(i, 1);
+      isbnChkRecent.delete(code);
+      renderIsbnCheck();
+    }
   }
   function clearIsbnCheck() { if (isbnCheckList.length && !confirm("Saari ISBN Check list hatani hai?")) return; isbnCheckList.length = 0; renderIsbnCheck(); }
   function exportIsbnCheckCsv() {
@@ -2417,7 +2470,7 @@
   }
 
   function renderCheckedBoxesTable() {
-    const badge = document.getElementById("checkedBoxesBadge");
+    const badge = document.getElementById("checkedBoxesBadge") || document.getElementById("qcBoxesBadge");
     if (badge) badge.textContent = `${checkedBoxesList.length} Checked Boxes`;
     const tb = document.getElementById("checkedBoxesBody");
     if (!tb) return;
@@ -2435,8 +2488,19 @@
         <td>${r.stockMaster}</td>
         <td>${r.qcStatus}${r.remark ? ` — ${r.remark}` : ""}</td>
         <td><button class="btn btn-secondary btn-sm" onclick="editCheckedBox(${idx})">Edit</button></td>
+        <td><button class="btn btn-danger btn-sm" onclick="deleteCheckedBox(${idx})">✕</button></td>
       </tr>
     `).join("");
+  }
+
+  function deleteCheckedBox(idx) {
+    const r = checkedBoxesList[idx];
+    if (!r) return;
+    if (!confirm(`Box ${r.boxSeries} ko list se hatana hai?`)) return;
+    checkedBoxesList.splice(idx, 1);
+    const badge = document.getElementById("checkedBoxesBadge");
+    if (badge) badge.textContent = `${checkedBoxesList.length} Checked Boxes`;
+    renderCheckedBoxesTable();
   }
 
   function editCheckedBox(idx) {
@@ -2479,7 +2543,7 @@
         body: JSON.stringify({ items, replace_existing: true })
       });
       const data = await res.json();
-      const st = document.getElementById("fileUploadStatus");
+      const st = document.getElementById("stockFileStatus") || document.getElementById("fileUploadStatus");
       if (st) st.textContent = `Final stock uploaded: ${data.loaded} ISBNs (v${data.version}).`;
     } catch (err) {
       alert("Final stock upload error: " + err.message);
@@ -2566,6 +2630,55 @@
     }
   }
 
+  async function toggleIsbnCamera() {
+    const wrap = document.getElementById("isbnCamWrap");
+    const vid = document.getElementById("isbnCamVideo");
+    const torchBtn = document.getElementById("isbnTorchBtn");
+    if (boxCamStream) {
+      if (boxCamRaf) cancelAnimationFrame(boxCamRaf);
+      boxCamStream.getTracks().forEach(t => t.stop());
+      boxCamStream = null;
+      boxTorchState = false;
+      if (torchBtn) torchBtn.disabled = true;
+      if (wrap) wrap.classList.add("hidden");
+      return;
+    }
+    try { boxCamStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, advanced: [{ focusMode: "continuous" }] }
+    }); } catch (e) { alert("Camera nahi khula: " + e.message + " (HTTPS ya localhost chahiye, permission allow karein)"); return; }
+    if (vid) vid.srcObject = boxCamStream;
+    if (wrap) wrap.classList.remove("hidden");
+    scanTargetChanged();
+    const track = boxCamStream.getVideoTracks()[0];
+    const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+    if (torchBtn) torchBtn.disabled = !caps.torch;
+
+    if ("BarcodeDetector" in window) {
+      const det = new BarcodeDetector({ formats: ["ean_13", "ean_8", "code_128", "code_39", "upc_a", "upc_e"] });
+      const loop = async () => {
+        if (!boxCamStream) return;
+        try {
+          if (vid && vid.readyState >= 2) {
+            const codes = await det.detect(vid);
+            await new Promise(r => setTimeout(r, 90));   // ~10 fps: battery + CPU bachao
+            for (const c of codes) {
+              const valid = isValidFullBookCode(c.rawValue);
+              if (valid) {
+                onCamCode(valid);
+                break;
+              }
+            }
+          }
+        } catch (_) {}
+        boxCamRaf = requestAnimationFrame(loop);
+      };
+      boxCamRaf = requestAnimationFrame(loop);
+    } else {
+      const m = document.getElementById("isbnChkMsg");
+      if (m) m.textContent = "Is browser me camera barcode detect nahi hota (Chrome Android use karein) — scanner gun/manual input kaam karega.";
+    }
+  }
+
   async function toggleBoxTorch() {
     if (!boxCamStream) return;
     const track = boxCamStream.getVideoTracks()[0];
@@ -2575,7 +2688,14 @@
     }
   }
 
-  updateAllCounters();
+  async function toggleIsbnTorch() {
+    if (!boxCamStream) return;
+    const track = boxCamStream.getVideoTracks()[0];
+    if (track && track.applyConstraints) {
+      boxTorchState = !boxTorchState;
+      await track.applyConstraints({ advanced: [{ torch: boxTorchState }] });
+    }
+  }
   renderActiveBoxCard();
   renderIsbnCheck();
   renderResultsTable();
