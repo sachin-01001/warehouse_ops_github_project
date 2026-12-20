@@ -340,6 +340,9 @@
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
         <strong style="font-size:15px;">📚 Universal Book Extractor & Warehouse Ops v33 (Single Tab)</strong>
         <span id="helperBadge" class="pill pill-warn">Checking Local Server (localhost:8000)...</span>
+        <span id="serverPowerPill" class="pill pill-warn" title="Server power status">⚡ Server: Checking…</span>
+        <button class="btn btn-danger btn-sm" id="serverOffBtn" onclick="serverPower('off')" title="Local server ko band karein (safety)">⏹ Server OFF</button>
+        <button class="btn btn-success btn-sm" id="serverOnBtn" onclick="serverPower('on')" disabled title="Browser se server start nahi ho sakta — start_helper.bat use karein">▶ Server ON</button>
         <button class="btn btn-secondary btn-sm" onclick="checkHelper(true)">🔄 Refresh Server</button>
         <select id="browserSelect" onchange="syncBrowserChoice()" style="width:auto;padding:5px 10px;font-size:12px;">
           <option value="edge">Browser: Microsoft Edge</option>
@@ -428,6 +431,10 @@
             <label style="display:flex;align-items:center;gap:6px;margin:0 0 0 8px;font-size:12.5px;color:#93c5fd;cursor:pointer;" title="ISBN pehle seedhe HTTP se; block/CAPTCHA aaye to khud browser par fallback">
               <input type="checkbox" id="httpFirstChk" style="width:auto;" /> ⚡ HTTP-first (ISBN, browser fallback)
             </label>
+            <label style="display:flex;align-items:center;gap:6px;margin:0 0 0 8px;font-size:12.5px;color:#c4b5fd;cursor:pointer;" title="Proxy rotation: har item ke baad proxy badle taaki CAPTCHA/block kam ho">
+              <input type="checkbox" id="proxyRotateChk" style="width:auto;" /> 🔁 Proxy rotate
+            </label>
+            <input type="text" id="proxyListInput" placeholder="host:port or user:pass@host:port (comma separated)" style="width:230px;padding:6px 8px;font-size:12px;" />
           </div>
         </div>
         <div class="combo-bar">
@@ -452,9 +459,8 @@
             </div>
           </div>
           <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
-          <div id="captchaAlertBanner" class="hidden" style="margin:10px 0;padding:12px 14px;border-radius:10px;background:rgba(245,158,11,0.18);border:1px solid #f59e0b;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
-            <span style="font-size:13px;color:#fde68a;"><b>⏸️ CAPTCHA / "I am human" detected!</b> Browser mein CAPTCHA solve karein, phir <b>OK — Resume Working</b> button dabayein. Tab tak working paused rahegi.</span>
-            <button type="button" class="btn btn-success btn-sm" onclick="confirmCaptchaResume()">✅ OK — Resume Working</button>
+          <div id="captchaAlertBanner" class="hidden" style="margin:10px 0;padding:12px 14px;border-radius:10px;background:rgba(245,158,11,0.18);border:1px solid #f59e0b;display:flex;align-items:center;justify-content:center;gap:10px;">
+            <span style="font-size:13px;color:#fde68a;"><b>⏸️ CAPTCHA / "I am human" detected!</b> Browser mein CAPTCHA manually solve karein (tick karein). Working apne-aap resume ho jayegi — OK button ki zaroorat nahi.</span>
           </div>
           <div style="font-size:12px;color:var(--muted);display:flex;justify-content:space-between;">
             <span>Current Item: <b id="currentItemText" style="color:var(--text);">None</b></span>
@@ -669,8 +675,23 @@
               </div>
             </div>
 
-            <div id="boxCamWrap" class="hidden" style="margin-bottom:8px;max-height:185px;overflow:hidden;border-radius:8px;border:1px solid var(--border);background:#000;">
-              <video id="boxCamVideo" autoplay playsinline muted style="width:100%;max-height:185px;object-fit:cover;"></video>
+            <div id="boxCamWrap" class="hidden" style="position:relative;margin-bottom:6px;height:96px;overflow:hidden;border-radius:8px;border:1px solid var(--border);background:#000;">
+              <video id="boxCamVideo" autoplay playsinline muted style="width:100%;height:96px;object-fit:cover;"></video>
+              <div style="position:absolute;left:0;right:0;top:50%;height:2px;background:rgba(248,113,113,.85);box-shadow:0 0 8px #f87171;"></div>
+              <div id="boxCamHud" style="position:absolute;left:6px;top:4px;font-size:11px;background:rgba(0,0,0,.6);color:#fff;padding:2px 6px;border-radius:6px;">Scanning…</div>
+              <div style="position:absolute;right:6px;top:4px;display:flex;gap:4px;">
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:1px 6px;" onclick="boxCamSetZoom(1)">＋</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:1px 6px;" onclick="boxCamSetZoom(-1)">－</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
+              <label style="font-size:12px;color:var(--muted);">Cam/Scanner target:</label>
+              <select id="scanTarget" style="padding:3px 6px;font-size:12px;" onchange="scanTargetChanged()">
+                <option value="qc">QC Box (box series ke saath)</option>
+                <option value="isbn">ISBN Stock Check (bina box series)</option>
+              </select>
+              <label style="font-size:12px;display:flex;gap:4px;align-items:center;"><input type="checkbox" id="scanSoundChk" checked /> Beep</label>
+              <label style="font-size:12px;display:flex;gap:4px;align-items:center;"><input type="checkbox" id="scanVibChk" checked /> Vibrate</label>
             </div>
 
             <div style="display:flex;gap:8px;">
@@ -679,7 +700,8 @@
             </div>
 
             <input type="text" id="boxLabelScanInput" style="margin-top:8px;" placeholder="Scan label (ISBN / FNSKU) inside opened box & press Enter..." onkeydown="if(event.key==='Enter') handleBoxLabelScan(this.value)" />
-            <div id="boxScanMsg" style="margin-top:8px;font-size:13px;color:var(--muted);">Open a Box Series to match scanned labels against Scan ISBN & Case QTY.</div>
+            <div id="boxScanMsg" style="margin-top:6px;font-size:13px;color:var(--muted);">Open a Box Series to match scanned labels against Scan ISBN & Case QTY.</div>
+            <div id="boxScanList" style="margin-top:6px;max-height:130px;overflow:auto;font-size:12.5px;"></div>
           </div>
         </div>
 
@@ -689,12 +711,34 @@
             <span id="activeBoxBadge" class="pill">No Box Open</span>
           </div>
           <div id="activeBoxCard" style="font-size:13px;line-height:1.65;color:var(--muted);">No Box Series selected yet.</div>
-          <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;align-items:center;">
+          <div id="activeBoxControls" class="hidden" style="display:none;flex-wrap:wrap;gap:12px;margin-top:10px;align-items:center;">
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physTitleOk" /> Title Physical Check</label>
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physWeightOk" /> Weight Physical Check</label>
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physDamageOk" /> No Physical Damage</label>
             <input type="text" id="qcRemarkInput" placeholder="QC Remark / Manual Stock note..." style="max-width:260px;" />
             <button class="btn btn-success btn-sm" onclick="confirmBoxQcOk()">✅ OK (Add Box to List)</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <h3>🔎 ISBN Stock Check (Add Packing — bina Box Series)</h3>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <span id="isbnChkBadge" class="pill">0 ISBN</span>
+              <button class="btn btn-success btn-sm" onclick="exportIsbnCheckCsv()">📥 Export ISBN Check</button>
+              <button class="btn btn-danger btn-sm" onclick="clearIsbnCheck()">Clear</button>
+            </div>
+          </div>
+          <input type="text" id="isbnChkInput" placeholder="ISBN scan/type karo (box series nahi chahiye) & Enter — Stock Master me dhundh kar data dikhega..." onkeydown="if(event.key==='Enter') handleIsbnCheckScan(this.value)" />
+          <div id="isbnChkMsg" style="margin-top:6px;font-size:13px;color:var(--muted);">Upar wala Stock Master file is check ka data hai. Same ISBN do baar scan hua to Scan Count badhega aur ⚠ DUPLICATE dikhega.</div>
+          <div class="table-wrap" style="margin-top:8px;max-height:360px;overflow:auto;">
+            <table>
+              <thead><tr>
+                <th>#</th><th>ISBN</th><th>Title</th><th>Author</th><th>Publisher</th><th>Location</th><th>Restriction</th>
+                <th>WH02</th><th>WH03</th><th>Total Stock</th><th>Scans</th><th>Manual Stock</th><th>Comment</th><th>Del</th>
+              </tr></thead>
+              <tbody id="isbnChkBody"></tbody>
+            </table>
           </div>
         </div>
 
@@ -910,10 +954,12 @@
     syncBrowserChoice();
     syncBackgroundToggleBtn();
     renderAdminTable();
-checkHelper(false);
+    checkHelper(false);
+    startServerPowerPoll();
   }
 
   function logout() {
+    stopServerPowerPoll();
     sessionStorage.removeItem("wh_sess_v34");
     location.reload();
   }
@@ -1007,6 +1053,72 @@ checkHelper(false);
     badge.className = "pill pill-warn";
     if (manual) alert("Local server offline hai. Pehle start_helper.bat run karein.");
     return false;
+  }
+
+  /* ================= SERVER POWER ON/OFF ================= */
+  let serverPowerPoll = null;
+
+  function updateServerPowerUI(online) {
+    const pill = document.getElementById("serverPowerPill");
+    const offBtn = document.getElementById("serverOffBtn");
+    const onBtn = document.getElementById("serverOnBtn");
+    if (online) {
+      pill.textContent = "⚡ Server: ON";
+      pill.className = "pill pill-ok";
+      offBtn.disabled = false;
+      onBtn.disabled = true;
+    } else {
+      pill.textContent = "⚡ Server: OFF";
+      pill.className = "pill pill-warn";
+      offBtn.disabled = true;
+      onBtn.disabled = false;
+    }
+  }
+
+  async function serverPower(action) {
+    if (action === "off") {
+      if (!confirm("Local server ko band karna hai? Extraction work bhi ruk jayega. Confirm karein?")) return;
+      try {
+        const r = await fetch(`${API_BASE}/shutdown`, { method: "POST" });
+        if (r.ok) {
+          const d = await r.json();
+          alert(d.message || "Server band ho raha hai...");
+          updateServerPowerUI(false);
+        } else {
+          const d = await r.json().catch(() => ({}));
+          alert("Server band karne mein error: " + (d.detail || "unknown"));
+        }
+      } catch (e) {
+        // Server already down OR request failed because server closed
+        updateServerPowerUI(false);
+        alert("Server band ho gaya hai (ya pehle se band hai).");
+      }
+      return;
+    }
+
+    // action === "on": browser se python process start nahi ho sakta, sirf hint dein
+    alert("Server ko start karne ke liye: start_helper.bat file par double-click karein, ya run_server.bat run karein. Server start hone ke baad 'Refresh Server' dabayein.");
+  }
+
+  function startServerPowerPoll() {
+    if (serverPowerPoll) return;
+    serverPowerPoll = setInterval(async () => {
+      try {
+        const controller = new AbortController();
+        const to = setTimeout(() => controller.abort(), 4000);
+        const r = await fetch(`${API_BASE}/health?t=${Date.now()}`, { signal: controller.signal });
+        clearTimeout(to);
+        updateServerPowerUI(r.ok);
+      } catch (e) {
+        updateServerPowerUI(false);
+      }
+    }, 5000);
+    // ek baar immediately check karein
+    updateServerPowerUI(await (async () => { try { const r = await fetch(`${API_BASE}/health?t=${Date.now()}`); return r.ok; } catch (e) { return false; } })());
+  }
+
+  function stopServerPowerPoll() {
+    if (serverPowerPoll) { clearInterval(serverPowerPoll); serverPowerPoll = null; }
   }
 
   let selectedMarketplace = "amazon.in";
@@ -1198,6 +1310,8 @@ checkHelper(false);
           selected_fields: getSelectedFieldsList(),
           turbo: !!document.getElementById("turboChk")?.checked,
           http_first: !!document.getElementById("httpFirstChk")?.checked,
+          proxy: document.getElementById("proxyListInput")?.value || "",
+          proxy_rotate: !!document.getElementById("proxyRotateChk")?.checked,
         }),
       });
       if (!resp.ok) return alert((await resp.json()).detail || "Start failed");
@@ -1270,16 +1384,27 @@ checkHelper(false);
     } catch (e) { alert("Parse error: " + e); return false; }
   }
   function uniOn(id) { return document.getElementById(id).classList.contains("on"); }
+  function onTitle_(v) { return !!v; }
   function uniBuildItems() {
     const topN = Math.max(1, Math.min(50, parseInt(document.getElementById("uniTopN").value || "5", 10)));
     const pages = Math.max(1, Math.min(25, parseInt(document.getElementById("uniLinkPages").value || "1", 10)));
     const out = [];
+    const onI = uniOn("wkIsbn"), onL = uniOn("wkLink"), onT = uniOn("wkTitle"), onTop = uniOn("wkTop");
     for (const it of uniItems) {
-      if (it.kind === "isbn" && uniOn("wkIsbn")) out.push({ mode: "isbn", query: it.query, source: it.source });
-      else if (it.kind === "link" && uniOn("wkLink")) out.push({ mode: "link", query: it.query, source: it.source, max_pages: pages });
-      else if (it.kind === "title") {
-        if (uniOn("wkTop")) out.push({ mode: "top_search", query: it.query, source: it.source, top_n: topN });
-        else if (uniOn("wkTitle")) out.push({ mode: "title_author", query: it.query, source: it.source });
+      // Har item jo bhi ON working handle kar sake us par chalega (ISBN kisi bhi section me use ho sakta hai)
+      if (it.kind === "isbn") {
+        if (onI) out.push({ mode: "isbn", query: it.query, source: it.source });
+        else if (onTop) out.push({ mode: "top_search", query: it.query, source: it.source, top_n: topN });
+        else if (onTitle_(onT)) out.push({ mode: "title_author", query: it.query, source: it.source });
+        else if (onL) out.push({ mode: "isbn", query: it.query, source: it.source });
+      } else if (it.kind === "link") {
+        if (onL) out.push({ mode: "link", query: it.query, source: it.source, max_pages: pages });
+        else if (onTop) out.push({ mode: "top_search", query: it.query, source: it.source, top_n: topN });
+        else if (onI || onT) out.push({ mode: "link", query: it.query, source: it.source, max_pages: pages });
+      } else if (it.kind === "title") {
+        if (onTop) out.push({ mode: "top_search", query: it.query, source: it.source, top_n: topN });
+        else if (onT) out.push({ mode: "title_author", query: it.query, source: it.source });
+        else if (onI || onL) out.push({ mode: "title_author", query: it.query, source: it.source });
       }
     }
     return out;
@@ -1354,7 +1479,7 @@ checkHelper(false);
 
   /* ==== CLOUD SYNC START ==== */
   const CLOUD_LS = "wh_cloud_cfg_v1";
-  const CLOUD_COLLS = ["users", "boxes", "packing", "rows", "stock"];   // small collections first
+  const CLOUD_COLLS = ["users", "boxes", "isbnchk", "packing", "rows", "stock"];   // small collections first
   const CLOUD_PUSH_CHUNK = 1500;
   const cloud = {
     cfg: (() => { try { return JSON.parse(localStorage.getItem(CLOUD_LS) || "null") || {}; } catch (e) { return {}; } })(),
@@ -1394,6 +1519,17 @@ checkHelper(false);
           else if (idx >= 0) checkedBoxesList[idx] = r.v; else checkedBoxesList.unshift(r.v);
         }
         renderCheckedBoxesTable();
+      }
+    },
+    isbnchk: {
+      snap() { const m = new Map(); for (const r of isbnCheckList) if (r && r.code) m.set(r.code, r); return m; },
+      apply(ch) {
+        for (const [id, r] of ch) {
+          const idx = isbnCheckList.findIndex(x => x.code === id);
+          if (r.d) { if (idx >= 0) isbnCheckList.splice(idx, 1); }
+          else if (idx >= 0) isbnCheckList[idx] = r.v; else isbnCheckList.unshift(r.v);
+        }
+        renderIsbnCheck();
       }
     },
     packing: {
@@ -1547,16 +1683,6 @@ checkHelper(false);
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (!document.hidden) cloudCycle(true); });
   /* ==== CLOUD SYNC END ==== */
 
-  async function confirmCaptchaResume() {
-    try {
-      await fetch(`${API_BASE}/extract/resume-captcha`, { method: "POST" });
-      const capBanner = document.getElementById("captchaAlertBanner");
-      if (capBanner) capBanner.classList.add("hidden");
-      document.getElementById("progressText").textContent = "✅ OK confirmed — resuming working...";
-    } catch (e) {
-      alert("Server connection error while resuming.");
-    }
-  }
 
   function runIsbnWorking() {
     const src = cleanStr(document.getElementById("isbnSourceInput").value);
@@ -1835,6 +1961,7 @@ checkHelper(false);
   const checkedBoxesList = [];
   const boxRecentScans = new Map();
   const BOX_SCAN_COOLDOWN_MS = 3000;
+  const isbnCheckList = [];
   let activeBox = null;
   let scannedInActiveBox = [];
   let boxCamStream = null;
@@ -1983,6 +2110,138 @@ checkHelper(false);
     if (st) st.textContent = "Stock Master & Packing Sheet cleared.";
   }
 
+  let _audioCtx = null;
+  function scanFeedback(kind) {   // kind: ok | warn | bad
+    try {
+      if (document.getElementById("scanSoundChk")?.checked) {
+        _audioCtx = _audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const o = _audioCtx.createOscillator(), g = _audioCtx.createGain();
+        o.type = "square";
+        o.frequency.value = kind === "ok" ? 1800 : kind === "warn" ? 900 : 380;
+        g.gain.value = 0.15;
+        o.connect(g); g.connect(_audioCtx.destination);
+        const dur = kind === "ok" ? 0.12 : 0.35;
+        o.start(); o.stop(_audioCtx.currentTime + dur);
+      }
+    } catch (_) {}
+    try {
+      if (document.getElementById("scanVibChk")?.checked && navigator.vibrate)
+        navigator.vibrate(kind === "ok" ? 80 : [120, 60, 120, 60, 200]);
+    } catch (_) {}
+  }
+  function esc_(v) { return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
+  function scanTargetChanged() {
+    const t = document.getElementById("scanTarget").value;
+    const hud = document.getElementById("boxCamHud");
+    if (hud) hud.textContent = t === "isbn" ? "ISBN Check" : "QC Box";
+  }
+  function onCamCode(code) {
+    const t = document.getElementById("scanTarget")?.value || "qc";
+    if (t === "isbn") handleIsbnCheckScan(code, true); else handleBoxLabelScan(code);
+  }
+  function boxCamSetZoom(dir) {
+    try {
+      const tr = boxCamStream && boxCamStream.getVideoTracks()[0];
+      const z = tr && tr.getCapabilities && tr.getCapabilities().zoom;
+      if (!z) return;
+      const cur = (tr.getSettings().zoom || z.min);
+      const step = (z.max - z.min) / 6 || 0.5;
+      tr.applyConstraints({ advanced: [{ zoom: Math.max(z.min, Math.min(z.max, cur + dir * step)) }] });
+    } catch (_) {}
+  }
+
+  // ---------- ISBN Stock Check (add packing) ----------
+  function isbn10to13(i10) {
+    const b = "978" + i10.slice(0, 9); let sum = 0;
+    for (let i = 0; i < 12; i++) sum += (+b[i]) * (i % 2 ? 3 : 1);
+    return b + ((10 - sum % 10) % 10);
+  }
+  function isbn13to10(i13) {
+    if (!i13.startsWith("978")) return "";
+    const b = i13.slice(3, 12); let sum = 0;
+    for (let i = 0; i < 9; i++) sum += (+b[i]) * (10 - i);
+    const c = (11 - sum % 11) % 11;
+    return b + (c === 10 ? "X" : String(c));
+  }
+  function stockLookup(code) {
+    if (stockMasterMap.has(code)) return stockMasterMap.get(code);
+    let alt = "";
+    if (code.length === 10) alt = isbn10to13(code); else if (code.length === 13) alt = isbn13to10(code);
+    return alt && stockMasterMap.has(alt) ? stockMasterMap.get(alt) : null;
+  }
+  const isbnChkRecent = new Map();
+  function handleIsbnCheckScan(rawVal, fromCam) {
+    const inp = document.getElementById("isbnChkInput");
+    if (inp && !fromCam) inp.value = "";
+    const msg = document.getElementById("isbnChkMsg");
+    let code = isValidFullBookCode(rawVal);
+    if (!code) { if (msg) msg.textContent = "Incomplete/galat code ignore kiya. Poora ISBN ya FNSKU daalein."; if (!fromCam) scanFeedback("bad"); return; }
+    const now = Date.now();
+    if (now - (isbnChkRecent.get(code) || 0) < 1500) return;   // camera frame debounce only
+    isbnChkRecent.set(code, now);
+    const stHit = stockLookup(code);
+    if (stHit) { const k = (stockMasterMap.has(code) ? code : (code.length === 10 ? isbn10to13(code) : isbn13to10(code))); if (k) code = k; }   // 10/13 ek hi record
+    let rec = isbnCheckList.find(r => r.code === code);
+    if (rec) {
+      rec.scanCount += 1; rec.lastAt = now;
+      scanFeedback("warn");
+      if (msg) msg.innerHTML = `<b style="color:#fbbf24;">⚠ DUPLICATE SCAN</b>: ${esc_(code)} ab ${rec.scanCount} baar scan hua.`;
+    } else {
+      const st = stockLookup(code);
+      rec = {
+        code, isbn: code, found: !!st,
+        title: st?.title || "", author: st?.author || "", publisher: st?.publisher || "",
+        location: st?.location || "", restriction: st?.restriction || "",
+        wh02: st?.wh02 ?? "", wh03: st?.wh03 ?? "", totalStock: st?.totalStock ?? "",
+        scanCount: 1, manualStock: "", comment: "", firstAt: now, lastAt: now
+      };
+      isbnCheckList.unshift(rec);
+      scanFeedback(st ? "ok" : "bad");
+      if (msg) msg.innerHTML = st
+        ? `✅ Mila: <b>${esc_(rec.title || code)}</b> — Total Stock <b>${esc_(rec.totalStock)}</b>`
+        : `<b style="color:#f87171;">❌ ${esc_(code)} Stock Master me nahi mila</b> (manual stock/comment daal sakte ho).`;
+    }
+    renderIsbnCheck();
+  }
+  function renderIsbnCheck() {
+    const b = document.getElementById("isbnChkBadge");
+    if (b) b.textContent = `${isbnCheckList.length} ISBN`;
+    const tb = document.getElementById("isbnChkBody");
+    if (!tb) return;
+    tb.innerHTML = isbnCheckList.map((r, i) => `
+      <tr style="${r.scanCount > 1 ? "background:rgba(251,191,36,.12);" : (!r.found ? "background:rgba(248,113,113,.10);" : "")}">
+        <td>${isbnCheckList.length - i}</td>
+        <td><b>${esc_(r.code)}</b>${r.found ? "" : "<br><span style='color:#f87171;font-size:11px;'>Not in stock file</span>"}</td>
+        <td>${esc_(r.title)}</td><td>${esc_(r.author)}</td><td>${esc_(r.publisher)}</td>
+        <td>${esc_(r.location)}</td><td>${esc_(r.restriction)}</td>
+        <td>${esc_(r.wh02)}</td><td>${esc_(r.wh03)}</td><td><b>${esc_(r.totalStock)}</b></td>
+        <td>${r.scanCount > 1 ? `<b style="color:#fbbf24;">⚠ ${r.scanCount}</b>` : r.scanCount}</td>
+        <td><input type="number" value="${esc_(r.manualStock)}" style="width:80px;padding:3px 5px;" onchange="isbnChkEdit('${r.code}','manualStock',this.value)" /></td>
+        <td><input type="text" value="${esc_(r.comment)}" style="min-width:140px;padding:3px 5px;" onchange="isbnChkEdit('${r.code}','comment',this.value)" /></td>
+        <td><button class="btn btn-danger btn-sm" onclick="isbnChkDelete('${r.code}')">✕</button></td>
+      </tr>`).join("");
+  }
+  function isbnChkEdit(code, f, v) { const r = isbnCheckList.find(x => x.code === code); if (r) { r[f] = f === "comment" ? cleanStr(v) : v; r.lastAt = Date.now(); } }
+  function isbnChkDelete(code) {
+    const i = isbnCheckList.findIndex(x => x.code === code);
+    if (i >= 0) { isbnCheckList.splice(i, 1); isbnChkRecent.delete(code); renderIsbnCheck(); }
+  }
+  function clearIsbnCheck() { if (isbnCheckList.length && !confirm("Saari ISBN Check list hatani hai?")) return; isbnCheckList.length = 0; renderIsbnCheck(); }
+  function exportIsbnCheckCsv() {
+    if (!isbnCheckList.length) return alert("ISBN Check list khali hai.");
+    const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const headers = ["ISBN", "Title", "Author", "Publisher", "Location", "Restriction", "WH02 Stock", "WH03 Stock", "WH Total Stock", "Scan Count", "Duplicate", "Found In Stock File", "Manual Stock", "Comment"];
+    const lines = isbnCheckList.slice().reverse().map(r => [
+      `="${r.code}"`, r.title, r.author, r.publisher, r.location, r.restriction, r.wh02, r.wh03, r.totalStock,
+      r.scanCount, r.scanCount > 1 ? "YES" : "NO", r.found ? "YES" : "NO", r.manualStock, r.comment
+    ].map(esc).join(","));
+    const blob = new Blob(["\uFEFF" + [headers.map(esc).join(","), ...lines].join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `isbn_stock_check_${new Date().toISOString().slice(0,10)}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function openBoxSeries(rawSeries) {
     const key = cleanStr(rawSeries || "").toUpperCase();
     if (!key) return;
@@ -2013,20 +2272,65 @@ checkHelper(false);
     if (inp) inp.focus();
   }
 
+  function boxLimits() {
+    const cq = parseInt(activeBox?.caseQty, 10), q = parseInt(activeBox?.qty, 10);
+    const lim = [cq, q].filter(n => Number.isFinite(n) && n > 0);
+    return { caseQty: Number.isFinite(cq) ? cq : null, qty: Number.isFinite(q) ? q : null, max: lim.length ? Math.min(...lim) : null };
+  }
+  function boxExtraCount() {
+    const L = boxLimits();
+    const total = scannedInActiveBox.length;
+    return { total, extra: L.max ? Math.max(0, total - L.max) : 0, L };
+  }
   function renderActiveBoxCard() {
     const el = document.getElementById("activeBoxCard");
+    const ctl = document.getElementById("activeBoxControls");
+    const list = document.getElementById("boxScanList");
     if (!el) return;
     if (!activeBox) {
-      el.textContent = "No Box Series selected yet.";
+      el.innerHTML = `<div>No Box open hai.</div><button class="btn btn-primary btn-sm" style="margin-top:6px;" onclick="newBoxOpen()">➕ New Box Open</button>`;
+      if (ctl) ctl.style.display = "none";
+      if (list) list.innerHTML = "";
       return;
     }
+    if (ctl) ctl.style.display = "flex";
     const matchedCount = scannedInActiveBox.filter(s => s.matched).length;
+    const { total, extra, L } = boxExtraCount();
     el.innerHTML = `
-      <div><b>Box Series:</b> ${activeBox.boxSeries} &nbsp;|&nbsp; <b>Title:</b> ${activeBox.resolvedTitle || "-"}</div>
-      <div><b>Packing Person:</b> ${activeBox.packingPerson || "-"} &nbsp;|&nbsp; <b>Scan ISBN / FNSKU:</b> ${activeBox.scanIsbn}</div>
-      <div><b>QTY:</b> ${activeBox.qty} &nbsp;|&nbsp; <b>Case QTY:</b> ${activeBox.caseQty} &nbsp;|&nbsp; <b>Matched Scans:</b> <b style="color:${matchedCount >= activeBox.caseQty ? '#34d399' : '#fbbf24'}">${matchedCount} / ${activeBox.caseQty}</b></div>
-      <div><b>Weight:</b> ${activeBox.weight || "-"} &nbsp;|&nbsp; <b>Location:</b> ${activeBox.location || "-"} &nbsp;|&nbsp; <b>Stock Master:</b> ${activeBox.stockMasterQty}${activeBox.colZNote ? ` &nbsp;|&nbsp; <b>Col Z:</b> ${activeBox.colZNote}` : ""}</div>
+      <div><b>Box Series:</b> ${esc_(activeBox.boxSeries)} &nbsp;|&nbsp; <b>Title:</b> ${esc_(activeBox.resolvedTitle || "-")}</div>
+      <div><b>Packing Person:</b> ${esc_(activeBox.packingPerson || "-")} &nbsp;|&nbsp; <b>Scan ISBN / FNSKU:</b> ${esc_(activeBox.scanIsbn)}</div>
+      <div><b>QTY:</b> ${esc_(activeBox.qty)} &nbsp;|&nbsp; <b>Case QTY:</b> ${esc_(activeBox.caseQty)} &nbsp;|&nbsp; <b>Matched Scans:</b> <b style="color:${matchedCount === L.caseQty ? '#34d399' : '#fbbf24'}">${matchedCount} / ${esc_(activeBox.caseQty)}</b> &nbsp;|&nbsp; <b>Total scans:</b> ${total}</div>
+      ${extra ? `<div style="color:#f87171;font-weight:700;">⚠ EXTRA SCAN: ${extra} scan limit (${L.max}) se zyada — galat scan ko ✕ se hatao.</div>` : ""}
+      <div><b>Weight:</b> ${esc_(activeBox.weight || "-")} &nbsp;|&nbsp; <b>Location:</b> ${esc_(activeBox.location || "-")} &nbsp;|&nbsp; <b>Stock Master:</b> ${esc_(activeBox.stockMasterQty)}${activeBox.colZNote ? ` &nbsp;|&nbsp; <b>Col Z:</b> ${esc_(activeBox.colZNote)}` : ""}</div>
     `;
+    if (list) list.innerHTML = scannedInActiveBox.map((sc, i) => {
+      const over = L.max && i >= L.max;
+      const col = over ? "#f87171" : sc.matched ? "#34d399" : "#fbbf24";
+      return `<div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;border-left:3px solid ${col};margin-bottom:2px;background:rgba(255,255,255,.03);">
+        <span>#${i + 1} ${esc_(sc.code)} — <b style="color:${col}">${over ? "EXTRA" : sc.matched ? "MATCH" : "MISMATCH"}</b></span>
+        <button class="btn btn-danger btn-sm" style="padding:0 7px;" onclick="deleteBoxScan(${i})">✕</button></div>`;
+    }).reverse().join("");
+  }
+
+  function deleteBoxScan(i) {
+    const sc = scannedInActiveBox[i];
+    if (!sc) return;
+    scannedInActiveBox.splice(i, 1);
+    boxRecentScans.delete(sc.code);   // dobara scan allowed
+    renderActiveBoxCard();
+    const msgEl = document.getElementById("boxScanMsg");
+    if (msgEl) msgEl.textContent = `Scan #${i + 1} (${sc.code}) hata diya.`;
+  }
+
+  function newBoxOpen() {
+    activeBox = null; scannedInActiveBox = [];
+    ["physTitleOk", "physWeightOk", "physDamageOk"].forEach(id => { const e = document.getElementById(id); if (e) e.checked = false; });
+    const r = document.getElementById("qcRemarkInput"); if (r) r.value = "";
+    const bBadge = document.getElementById("activeBoxBadge"); if (bBadge) bBadge.textContent = "No Box Open";
+    const si = document.getElementById("boxSeriesInput"); if (si) { si.value = ""; si.focus(); }
+    renderActiveBoxCard();
+    const msgEl = document.getElementById("boxScanMsg");
+    if (msgEl) msgEl.textContent = "Naya Box Series daalein aur Open Box dabayein.";
   }
 
   function handleBoxLabelScan(rawVal) {
@@ -2034,12 +2338,16 @@ checkHelper(false);
     if (inp) inp.value = "";
     const msgEl = document.getElementById("boxScanMsg");
     if (!activeBox) {
-      if (msgEl) msgEl.textContent = "Pehle Box Series open karein.";
+      // Box series ke bina scan -> ISBN Stock Check section me jayega
+      const c0 = isValidFullBookCode(rawVal);
+      if (c0 && document.getElementById("scanTarget")?.value !== "qc") return handleIsbnCheckScan(c0, true);
+      if (msgEl) msgEl.textContent = "Pehle Box Series open karein (ya ISBN Stock Check section use karein).";
       return;
     }
     const code = isValidFullBookCode(rawVal);
     if (!code) {
       if (msgEl) msgEl.textContent = "Adha/incomplete code ignore kiya gaya. Poora ISBN ya FNSKU scan karein.";
+      scanFeedback("bad");
       return;
     }
     const now = Date.now();
@@ -2053,24 +2361,29 @@ checkHelper(false);
     scannedInActiveBox.push({ code, matched });
     renderActiveBoxCard();
     const matchedCount = scannedInActiveBox.filter(x => x.matched).length;
+    const { extra, L } = boxExtraCount();
+    scanFeedback(extra ? "bad" : matched ? "ok" : "warn");
     if (msgEl) {
-      msgEl.textContent = matched
-        ? `MATCHED (${matchedCount}/${activeBox.caseQty}): ${code}`
-        : `MISMATCH! Scanned ${code}, expected ${activeBox.scanIsbn} (${matchedCount}/${activeBox.caseQty})`;
+      msgEl.textContent = extra
+        ? `⚠ EXTRA SCAN! ${scannedInActiveBox.length} scan, limit ${L.max}. Galat wala ✕ se hatao.`
+        : matched
+          ? `MATCHED (${matchedCount}/${activeBox.caseQty}): ${code}`
+          : `MISMATCH! Scanned ${code}, expected ${activeBox.scanIsbn} (${matchedCount}/${activeBox.caseQty})`;
     }
   }
 
   async function confirmBoxQcOk() {
     if (!activeBox) return alert("Pehle Box Series open karein.");
     const matchedCount = scannedInActiveBox.filter(x => x.matched).length;
-    const caseOk = matchedCount === activeBox.caseQty;
+    const exInfo = boxExtraCount();
+    const caseOk = matchedCount === parseInt(activeBox.caseQty, 10) && !exInfo.extra && scannedInActiveBox.length === matchedCount;
     const titleOk = document.getElementById("physTitleOk").checked;
     const weightOk = document.getElementById("physWeightOk").checked;
     const damageOk = document.getElementById("physDamageOk").checked;
     const remark = cleanStr(document.getElementById("qcRemarkInput").value);
     const qcStatus = (caseOk && titleOk && weightOk && damageOk)
       ? "OK"
-      : `CHECK (${matchedCount}/${activeBox.caseQty} scans, Title:${titleOk ? "OK" : "NO"}, Wt:${weightOk ? "OK" : "NO"}, Dmg:${damageOk ? "OK" : "NO"})`;
+      : `CHECK (${matchedCount}/${activeBox.caseQty} scans${exInfo.extra ? ", EXTRA:" + exInfo.extra : ""}${scannedInActiveBox.length > matchedCount ? ", MISMATCH:" + (scannedInActiveBox.length - matchedCount) : ""}, Title:${titleOk ? "OK" : "NO"}, Wt:${weightOk ? "OK" : "NO"}, Dmg:${damageOk ? "OK" : "NO"})`;
 
     const record = {
       boxSeries: activeBox.boxSeries,
@@ -2086,8 +2399,14 @@ checkHelper(false);
       qcStatus,
       remark
     };
+    const dupIdx = checkedBoxesList.findIndex(x => x.boxSeries === record.boxSeries);
+    if (dupIdx >= 0) checkedBoxesList.splice(dupIdx, 1);   // same box dobara check = update
     checkedBoxesList.unshift(record);
     renderCheckedBoxesTable();
+    scanFeedback("ok");
+    newBoxOpen();
+    const _m = document.getElementById("boxScanMsg");
+    if (_m) _m.textContent = `Box ${record.boxSeries} list me add ho gaya (${qcStatus}). Naya box open karein.`;
     try {
       await fetch(`${API_BASE}/packing/qc-record`, {
         method: "POST",
@@ -2195,7 +2514,8 @@ checkHelper(false);
     }
   }
 
-  setInterval(syncWarehouseNow, 5000);
+  // Auto-sync disabled — user will manually sync via "Sync Now" button when needed.
+  // setInterval(syncWarehouseNow, 5000);
 
   async function toggleBoxCamera() {
     const wrap = document.getElementById("boxCamWrap");
@@ -2210,26 +2530,28 @@ checkHelper(false);
       if (wrap) wrap.classList.add("hidden");
       return;
     }
-    boxCamStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
-    });
+    try { boxCamStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, advanced: [{ focusMode: "continuous" }] }
+    }); } catch (e) { alert("Camera nahi khula: " + e.message + " (HTTPS ya localhost chahiye, permission allow karein)"); return; }
     if (vid) vid.srcObject = boxCamStream;
     if (wrap) wrap.classList.remove("hidden");
+    scanTargetChanged();
     const track = boxCamStream.getVideoTracks()[0];
     const caps = track && track.getCapabilities ? track.getCapabilities() : {};
     if (torchBtn) torchBtn.disabled = !caps.torch;
 
     if ("BarcodeDetector" in window) {
-      const det = new BarcodeDetector({ formats: ["ean_13", "ean_8", "code_128", "upc_a", "upc_e"] });
+      const det = new BarcodeDetector({ formats: ["ean_13", "ean_8", "code_128", "code_39", "upc_a", "upc_e"] });
       const loop = async () => {
         if (!boxCamStream) return;
         try {
           if (vid && vid.readyState >= 2) {
             const codes = await det.detect(vid);
+            await new Promise(r => setTimeout(r, 90));   // ~10 fps: battery + CPU bachao
             for (const c of codes) {
               const valid = isValidFullBookCode(c.rawValue);
               if (valid) {
-                handleBoxLabelScan(valid);
+                onCamCode(valid);
                 break;
               }
             }
@@ -2238,6 +2560,9 @@ checkHelper(false);
         boxCamRaf = requestAnimationFrame(loop);
       };
       boxCamRaf = requestAnimationFrame(loop);
+    } else {
+      const m = document.getElementById("boxScanMsg");
+      if (m) m.textContent = "Is browser me camera barcode detect nahi hota (Chrome Android use karein) — scanner gun/manual input kaam karega.";
     }
   }
 
@@ -2251,6 +2576,8 @@ checkHelper(false);
   }
 
   updateAllCounters();
+  renderActiveBoxCard();
+  renderIsbnCheck();
   renderResultsTable();
 bootSession();
   cloudFillForm();

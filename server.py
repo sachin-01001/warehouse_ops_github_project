@@ -57,6 +57,8 @@ class ExtractRequest(BaseModel):
     concurrency: int = 1
     turbo: bool = False
     http_first: Optional[bool] = None
+    proxy: Optional[str] = None
+    proxy_rotate: bool = False
 
 
 class VisibilityRequest(BaseModel):
@@ -98,6 +100,16 @@ def health():
     return {"status": "ok", "version": "v41+universal", "browser": "edge/firefox/chromium", "chrome_ready": sync_playwright is not None}
 
 
+@app.post("/shutdown")
+def shutdown_server():
+    """Frontend se Server OFF dabane par uvicorn process ko band karein."""
+    def _die():
+        time.sleep(0.6)
+        os._exit(0)
+    threading.Thread(target=_die, daemon=True).start()
+    return {"ok": True, "shutting_down": True, "message": "Server band ho raha hai..."}
+
+
 @app.post("/browser/visibility")
 def set_browser_visibility(req: VisibilityRequest):
     with PROGRESS_LOCK:
@@ -126,7 +138,7 @@ def start_extraction(req: ExtractRequest):
     W.HTTP_FIRST = bool(req.http_first) if req.http_first is not None else W.HTTP_FIRST_DEFAULT
     t = threading.Thread(
         target=run_extraction_worker,
-        args=(req.mode, req.items, req.marketplace, req.max_pages, req.headless, req.browser, req.selected_fields),
+        args=(req.mode, req.items, req.marketplace, req.max_pages, req.headless, req.browser, req.selected_fields, req.proxy, req.proxy_rotate),
         daemon=True,
     )
     t.start()

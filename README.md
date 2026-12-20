@@ -7,6 +7,7 @@ Files: `server.py` (API) · `worker.py` (scraping) · `index.html` (UI) · `goog
 1. `pip install -r requirements.txt` aur `python -m playwright install chromium`
 2. `python server.py` (ya apna `start_helper.bat`)
 3. Browser me **http://localhost:8000/** kholein.
+4. **Server ON/OFF Button:** UI ke top header mein ab Server ka status live dikhta hai (`⚡ Server: ON/OFF`). **⏹ Server OFF** dabane par backend ka `/shutdown` endpoint call hokar server safety ke sath completely close ho jata hai (system resource free karne aur system slow hone se bachane ke liye). Server ON karne ke liye `start_helper.bat` use karein.
 
 ## Folder size (500 MB+) kyun badhta hai
 Har run ka Chromium cache `bot_profile_v33_*` folder me jama hota tha. Ab:
@@ -36,3 +37,14 @@ Sync hota hai: Users, Extracted Rows, Stock Master, Packing Sheet, Box QC. Har 5
 
 ## Optional .env
 `HTTP_FIRST=1` → ISBN/Link/Title+Author pehle HTTP se, block dikhe to browser fallback.
+
+## Update (Warehouse + Universal fixes)
+- **Universal Run**: ISBN/Link/Title ab kisi bhi ON working par chalte hain (sirf Top Search ON ho to ISBN bhi Top-N search me jayega).
+- **Camera scan**: patla panel, beep + vibration, zoom, scan list me har scan ke aage ✕ delete, case qty/QTY se zyada scan par ⚠ EXTRA.
+- **OK (Add Box to List)** ke baad box details hat jate hain, "➕ New Box Open" aata hai.
+- **ISBN Stock Check (bina box series)**: Stock Master se pura data, Manual Stock + Comment, delete, duplicate scan count, alag CSV export. QC Box export alag.
+- **Google Script**: `Code.gs` me naya collection `isbnchk` juda hai — **Code.gs dobara paste karke "New version" deploy karein**, warna ISBN Check cloud sync nahi hoga (baki sab chalta rahega).
+- CAPTCHA / "I am human" bypass extension support **nahi** hai — Amazon ka security control hai, auto-click nahi kiya ja sakta.
+- CAPTCHA aane par run pause hota hai aur UI par warning dikhta hai. Browser mein **khud manually tick karein ("I am human")** — solve hone ke baad working **apne-aap resume** ho jayegi (OK button ki zaroorat nahi).
+- Firefox bhi persistent profile (`bot_profile_v33_firefox_*`) use karta hai — session/cookies/CAPTCHA-clearance reuse hote hain, jisse CAPTCHA kam aata hai.
+- Speed ke liye Turbo + HTTP-first use karein.

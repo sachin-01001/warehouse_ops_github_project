@@ -69,7 +69,11 @@ def profile_dirs() -> List[str]:
 
 
 def clean_profile_cache() -> Dict[str, Any]:
-    """Delete cache-only folders from every bot profile. Skips anything locked (browser still open)."""
+    """Delete cache-only folders from every bot profile.
+
+    IMPORTANT: Cookies, Local Storage, Login Data aur session files ko chuya nahi jata —
+    CAPTCHA-clearance / login state reuse ho sake. Sirf pure-cache folders hataayi jaati hain,
+    jo browser abhi khula ho to locked rahenge aur skip ho jaayengein."""
     import shutil
     freed = 0
     removed = 0
@@ -134,6 +138,8 @@ PROGRESS_STATE: Dict[str, Any] = {
 PROGRESS_LOCK = threading.Lock()
 
 # Fast mode: 1.0 = original pacing (default). Lower value shortens non-critical waits only.
+# Rahte hain human-like waits (3-6s item-beech, har 5 item pe 7-12s break) taaki Amazon
+# ke bot-detection triggers kam hon aur CAPTCHA aane ki frequency gire.
 SPEED_FACTOR = 1.0
 
 
@@ -162,20 +168,98 @@ def _env_bool(name: str, default: bool = False) -> bool:
 HTTP_FIRST_DEFAULT = _env_bool("HTTP_FIRST", False)
 HTTP_FIRST = HTTP_FIRST_DEFAULT
 HTTP_TIMEOUT = float(os.getenv("HTTP_TIMEOUT", "15"))
-_HTTP_HEADERS = {
-    "User-Agent": os.getenv("HTTP_USER_AGENT", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"),
-    "Accept-Language": "en-US,en;q=0.9",
-}
+# ---------------- USER AGENT ROTATION ----------------
+USER_AGENTS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:124.0) Gecko/20100101 Firefox/124.0",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36 Edg/122.0",
+]
+
+
+def random_user_agent() -> str:
+    """Ek random browser User-Agent return karta hai har call par."""
+    return random.choice(USER_AGENTS)
+
+
+def _http_headers() -> Dict[str, str]:
+    """HTTP request headers with rotated User-Agent."""
+    return {
+        "User-Agent": os.getenv("HTTP_USER_AGENT") or random_user_agent(),
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+
+
 HTTP_STATS = {"hit": 0, "fallback": 0}
 
 
-def http_fetch_html(url: str) -> Optional[str]:
+# ---------------- PROXY ROTATION ----------------
+# Proxy strings look like:  host:port   or   user:pass@host:port   or   http://user:pass@host:port
+_PROXY_LIST: List[str] = []
+_PROXY_ROTATE = False
+_PROXY_INDEX = 0
+_PROXY_INDEX_LOCK = threading.Lock()
+_CURRENT_PROXY: Optional[str] = None
+
+
+def parse_proxy(proxy_str: str) -> Optional[Dict[str, Any]]:
+    """Parse 'user:pass@host:port' or 'host:port' (optionally with scheme://) into a proxy dict
+    usable by Playwright (server/username/password) and httpx (server URL).
+    Returns None for empty/None input."""
+    if not proxy_str:
+        return None
+    s = proxy_str.strip()
+    if not s:
+        return None
+
+    has_scheme = "://" in s
+    if not has_scheme:
+        s = "http://" + s
+    parsed = urlparse(s)
+
+    out: Dict[str, Any] = {"server": f"{parsed.scheme}://{parsed.hostname}:{parsed.port or 80}"}
+    if parsed.username:
+        out["username"] = parsed.username
+    if parsed.password:
+        out["password"] = parsed.password
+
+    # When no scheme was given, credentials may be in 'user:pass@host:port' form — parse them manually.
+    if not has_scheme and "@" in proxy_str.strip():
+        auth_part = proxy_str.strip().split("@", 1)[0]
+        if ":" in auth_part:
+            user, pwd = auth_part.split(":", 1)
+            out["username"] = user
+            out["password"] = pwd
+    return out
+
+
+def proxy_server_url(proxy_str: Optional[str]) -> Optional[str]:
+    """Return just the 'scheme://host:port' URL for httpx, or None."""
+    p = parse_proxy(proxy_str) if proxy_str else None
+    return p["server"] if p else None
+
+
+def _next_proxy() -> Optional[str]:
+    """Round-robin the next proxy from _PROXY_LIST, or None if list empty."""
+    global _PROXY_INDEX
+    with _PROXY_INDEX_LOCK:
+        if not _PROXY_LIST:
+            return None
+        p = _PROXY_LIST[_PROXY_INDEX % len(_PROXY_LIST)]
+        _PROXY_INDEX += 1
+        return p
+
+
+def http_fetch_html(url: str, proxy: Optional[str] = None) -> Optional[str]:
     """Plain HTTP GET. Returns HTML only for a clean 200 page; returns None for ANY block/redirect/captcha
     so the caller falls back to the normal browser flow (which has the CAPTCHA pause/resume)."""
     if httpx is None:
         return None
     try:
-        with httpx.Client(headers=_HTTP_HEADERS, timeout=HTTP_TIMEOUT, follow_redirects=True) as c:
+        with httpx.Client(headers=_http_headers(), timeout=HTTP_TIMEOUT, follow_redirects=True,
+                          proxy=proxy_server_url(proxy)) as c:
             r = c.get(url)
         if r.status_code != 200:
             return None
@@ -196,12 +280,12 @@ def _http_row_ok(row) -> bool:
     return bool(row.get("isbn13") or row.get("publisher") or row.get("pub_date") or row.get("pages"))
 
 
-def http_extract_bindings(url: str, base_domain: str, marketplace: str, src: str, selected_fields):
+def http_extract_bindings(url: str, base_domain: str, marketplace: str, src: str, selected_fields, proxy: Optional[str] = None):
     """HTTP twin of extract_all_visible_bindings_from_current_page for the COMMON case only:
     product page with Hardcover/Paperback/Board Book (+ other priority bindings via swatches).
     Returns a list of rows, or None whenever anything is unusual (blocked page, Kindle-only, box set,
     missing data) so the caller runs the normal browser flow instead."""
-    html = http_fetch_html(url)
+    html = http_fetch_html(url, proxy=proxy)
     if not html:
         return None
     start_url = url.split("?")[0]
@@ -243,9 +327,9 @@ def http_extract_bindings(url: str, base_domain: str, marketplace: str, src: str
     return rows or None
 
 
-def http_search_top_urls(search_url: str, base_domain: str, n: int = 2) -> List[str]:
+def http_search_top_urls(search_url: str, base_domain: str, n: int = 2, proxy: Optional[str] = None) -> List[str]:
     """First n search-result cards in DOM order (same cards the browser flow clicks). [] => use browser."""
-    html = http_fetch_html(search_url)
+    html = http_fetch_html(search_url, proxy=proxy)
     if not html:
         return []
     out: List[str] = []
@@ -262,14 +346,14 @@ def http_search_top_urls(search_url: str, base_domain: str, n: int = 2) -> List[
     return out
 
 
-def http_try_isbn(target_isbn: str, base_domain: str, marketplace: str, src: str, selected_fields):
+def http_try_isbn(target_isbn: str, base_domain: str, marketplace: str, src: str, selected_fields, proxy: Optional[str] = None):
     """HTTP-first ISBN lookup: /dp/<isbn10>. Accepts only a Hardcover/Paperback/Board Book page whose ISBN matches
     (so the binding-priority rules stay identical). Anything else -> None -> normal browser flow."""
     i10 = target_isbn if len(target_isbn) == 10 else isbn13_to_10(target_isbn)
     if not i10:
         return None
     url = f"{base_domain}/dp/{i10}"
-    html = http_fetch_html(url)
+    html = http_fetch_html(url, proxy=proxy)
     if not html:
         return None
     try:
@@ -570,6 +654,12 @@ def apply_selected_fields_to_row(row: Dict[str, Any], selected_fields: Optional[
 
 def _launch_browser_session_raw(p, browser_name: str = "edge", profile_suffix: str = "main", headless: bool = False):
     b_name = (browser_name or "edge").lower()
+
+    # Proxy for this context (round-robin when rotation is on, else a single proxy).
+    # The worker sets _CURRENT_PROXY before each launch; here we just consume it.
+    proxy_conf = None
+    if _PROXY_ROTATE or _CURRENT_PROXY:
+        proxy_conf = parse_proxy(_CURRENT_PROXY) if _CURRENT_PROXY else None
     args = [
         "--disable-blink-features=AutomationControlled",
         "--no-sandbox",
@@ -583,15 +673,29 @@ def _launch_browser_session_raw(p, browser_name: str = "edge", profile_suffix: s
     if not headless:
         args.append("--start-maximized")
 
+    # ---- Persistent profile support -----------------------------------------
+    # Edge/Chromium ke saath persistent user-data-dir chalta tha; Firefox ko abhi
+    # fresh context milta tha (har run session/cookies/CAPTCHA-clearance khatam).
+    # Firefox ko bhi persistent profile dete hain taaki login/CAPTCHA-solved state
+    # reuse ho sake aur kam CAPTCHA trigger ho.
+    FIREFOX_PROFILE_BASE = os.path.abspath("bot_profile_v33_firefox")
+
     if b_name == "firefox":
-        browser = p.firefox.launch(headless=headless)
-        ctx = browser.new_context(viewport={"width": 1366, "height": 840})
-        pg = ctx.pages[0] if ctx.pages else ctx.new_page()
+        ff_dir = f"{FIREFOX_PROFILE_BASE}_{profile_suffix}"
+        os.makedirs(ff_dir, exist_ok=True)
+        ff_kwargs = dict(
+            user_data_dir=ff_dir,
+            headless=headless,
+            proxy=proxy_conf,
+            viewport={"width": 1366, "height": 840},
+        )
+        browser = p.firefox.launch_persistent_context(**ff_kwargs)
+        pg = browser.pages[0] if browser.pages else browser.new_page()
         try:
             pg.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});")
         except Exception:
             pass
-        return browser, pg, False
+        return browser, pg, True
 
     if b_name == "chromium":
         user_dir = f"{PROFILE_BASE_DIR}_chromium_{profile_suffix}"
@@ -599,6 +703,7 @@ def _launch_browser_session_raw(p, browser_name: str = "edge", profile_suffix: s
         ctx = p.chromium.launch_persistent_context(
             user_data_dir=user_dir,
             headless=headless,
+            proxy=proxy_conf,
             args=args,
             viewport={"width": 1366, "height": 840},
         )
@@ -621,6 +726,7 @@ def _launch_browser_session_raw(p, browser_name: str = "edge", profile_suffix: s
             user_data_dir=user_dir,
             channel="msedge",
             headless=headless,
+            proxy=proxy_conf,
             args=args,
             viewport={"width": 1366, "height": 840},
         )
@@ -631,6 +737,7 @@ def _launch_browser_session_raw(p, browser_name: str = "edge", profile_suffix: s
         fallback_kwargs = dict(
             user_data_dir=user_dir,
             headless=headless,
+            proxy=proxy_conf,
             args=args,
             viewport={"width": 1366, "height": 840},
         )
@@ -754,35 +861,30 @@ def wait_if_captcha_present(page):
         update_progress(
             captcha_paused=True,
             captcha_confirmed_resume=False,
-            status_msg="⏸️ CAPTCHA / I am human detected — solve CAPTCHA and click 'OK — Resume Working' to continue...",
+            status_msg="⏸️ CAPTCHA / I am human detected — tick 'I am human' in the browser; working will resume automatically once solved (no OK button needed)...",
         )
         while True:
             time.sleep(1.5)
             with PROGRESS_LOCK:
-                user_ok = bool(PROGRESS_STATE.get("captcha_confirmed_resume"))
                 if PROGRESS_STATE.get("visibility_toggle_requested"):
-                    # Keep captcha_paused True so user can solve in visible browser
-                    break
+                    PROGRESS_STATE["visibility_toggle_requested"] = False
+                    # Visibility changed during pause — stop waiting so browser can relaunch
+                    return
             try:
                 cur_html = page.content()
                 cleared = not has_human_captcha_challenge(page, cur_html)
-                if user_ok or cleared:
-                    # Wait briefly if user clicked OK but page is still reloading
+                if cleared:
+                    # User manually solved the CAPTCHA — auto resume, no OK button needed
                     update_progress(
                         captcha_paused=False,
                         captcha_confirmed_resume=False,
-                        status_msg="✅ CAPTCHA solved / OK confirmed — resuming working...",
+                        status_msg="✅ CAPTCHA solved — resuming working...",
                     )
                     time.sleep(random.uniform(2.0, 3.5))
                     return
             except Exception:
-                if user_ok:
-                    update_progress(
-                        captcha_paused=False,
-                        captcha_confirmed_resume=False,
-                        status_msg="✅ OK confirmed — resuming working...",
-                    )
-                    return
+                # Page may be reloading after manual solve — keep polling briefly
+                continue
 
 
 def human_pace_pause(reason: str = "Pacing between searches"):
@@ -1374,7 +1476,13 @@ def run_extraction_worker(
     headless: bool = False,
     browser_name: str = "edge",
     selected_fields: Optional[List[str]] = None,
+    proxy: Optional[str] = None,
+    proxy_rotate: bool = False,
 ):
+    global _PROXY_ROTATE, _CURRENT_PROXY, _PROXY_LIST
+    _PROXY_ROTATE = bool(proxy_rotate)
+    _PROXY_LIST = [x.strip() for x in (proxy or "").split(",") if x.strip()] if proxy_rotate else []
+    _CURRENT_PROXY = proxy if not proxy_rotate else None
     base_domain = f"https://www.{marketplace}"
     extracted_all: List[Dict[str, Any]] = []
     cur_headless = bool(headless)
@@ -1422,6 +1530,17 @@ def run_extraction_worker(
 
             for idx, entry in enumerate(items):
                 _flush_pending()
+                # Rotate proxy for each item: set _CURRENT_PROXY then relaunch browser with new proxy
+                if _PROXY_ROTATE:
+                    new_proxy = _next_proxy()
+                    if new_proxy != _CURRENT_PROXY:
+                        _CURRENT_PROXY = new_proxy
+                        try:
+                            close_browser_session(session)
+                        except Exception:
+                            pass
+                        session, page, _ = launch_browser_session(p, b_name, "extractor", headless=cur_headless)
+                        force_single_tab(page)
                 toggled_to = should_relaunch_for_visibility()
                 if toggled_to is not None and toggled_to != cur_headless:
                     cur_headless = toggled_to
