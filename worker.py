@@ -37,6 +37,62 @@ except Exception:
 CHECKPOINT_FILE = "progress_checkpoint.json"
 PROFILE_BASE_DIR = os.path.abspath("bot_profile_v33")
 
+# Folders inside a Chromium profile that are pure cache (safe to delete). Cookies / Local Storage /
+# Login Data are NOT touched, so sessions and CAPTCHA clearance survive.
+_CACHE_DIR_NAMES = {
+    "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnCache", "DawnGraphiteCache",
+    "DawnWebGPUCache", "Service Worker", "CacheStorage", "ScriptCache", "component_crx_cache", "extensions_crx_cache",
+    "Crashpad", "BrowserMetrics", "optimization_guide_model_store", "OptimizationHints", "Safe Browsing",
+    "GraphiteDawnCache", "Media Cache", "blob_storage", "File System",
+}
+
+
+def _dir_size(path: str) -> int:
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+
+def profile_dirs() -> List[str]:
+    parent = os.path.dirname(PROFILE_BASE_DIR) or "."
+    prefix = os.path.basename(PROFILE_BASE_DIR)
+    try:
+        return [os.path.join(parent, d) for d in os.listdir(parent)
+                if d.startswith(prefix) and os.path.isdir(os.path.join(parent, d))]
+    except OSError:
+        return []
+
+
+def clean_profile_cache() -> Dict[str, Any]:
+    """Delete cache-only folders from every bot profile. Skips anything locked (browser still open)."""
+    import shutil
+    freed = 0
+    removed = 0
+    for prof in profile_dirs():
+        for root, dirs, _files in os.walk(prof):
+            for d in list(dirs):
+                if d in _CACHE_DIR_NAMES:
+                    full = os.path.join(root, d)
+                    sz = _dir_size(full)
+                    try:
+                        shutil.rmtree(full)
+                        freed += sz
+                        removed += 1
+                    except Exception:
+                        pass
+                    dirs.remove(d)
+    return {"freed_mb": round(freed / 1048576, 1), "folders_removed": removed}
+
+
+def disk_report() -> Dict[str, Any]:
+    prof = sum(_dir_size(d) for d in profile_dirs())
+    return {"profiles_mb": round(prof / 1048576, 1), "profile_dirs": [os.path.basename(d) for d in profile_dirs()]}
+
 PRIORITY_BINDINGS = ("hardcover", "paperback", "board book")
 FALLBACK_KINDLE_BINDINGS = ("kindle edition", "kindle")
 
@@ -73,6 +129,7 @@ PROGRESS_STATE: Dict[str, Any] = {
     "headless": False,
     "visibility_toggle_requested": False,
     "rows": [],
+    "failed_items": [],
 }
 PROGRESS_LOCK = threading.Lock()
 
@@ -131,6 +188,80 @@ def http_fetch_html(url: str) -> Optional[str]:
         return None
 
 
+def _http_row_ok(row) -> bool:
+    """A 200 page can still be a degraded/partial page. Accept only rows with real book data;
+    otherwise the caller falls back to the browser."""
+    if not row or not clean_str(row.get("title", "")):
+        return False
+    return bool(row.get("isbn13") or row.get("publisher") or row.get("pub_date") or row.get("pages"))
+
+
+def http_extract_bindings(url: str, base_domain: str, marketplace: str, src: str, selected_fields):
+    """HTTP twin of extract_all_visible_bindings_from_current_page for the COMMON case only:
+    product page with Hardcover/Paperback/Board Book (+ other priority bindings via swatches).
+    Returns a list of rows, or None whenever anything is unusual (blocked page, Kindle-only, box set,
+    missing data) so the caller runs the normal browser flow instead."""
+    html = http_fetch_html(url)
+    if not html:
+        return None
+    start_url = url.split("?")[0]
+    try:
+        first = parse_product_page_dom(html, start_url, marketplace, src)
+    except Exception:
+        return None
+    if not _http_row_ok(first) or is_box_set_product(first.get("title", ""), html):
+        return None
+    cls = classify_binding_priority(first.get("binding", ""))
+    if cls == "kindle":
+        return None
+    rows = [apply_selected_fields_to_row(first, selected_fields)] if cls == "priority" else []
+    seen = {start_url}
+    prio_urls = []
+    for sw in BeautifulSoup(html, "lxml").select("#tmmSwatches .swatchElement, #tmmSwatches li"):
+        txt = clean_str(sw.get_text(" ", strip=True))
+        if not txt or "see all formats" in txt.lower() or "editions" in txt.lower():
+            continue
+        if classify_binding_priority(txt) != "priority":
+            continue
+        a = sw.find("a", href=True)
+        if a and ("/dp/" in a["href"] or "/gp/product/" in a["href"]):
+            full = urljoin(base_domain, a["href"]).split("?")[0]
+            if full not in seen and full not in prio_urls:
+                prio_urls.append(full)
+    for u in prio_urls:
+        time.sleep(spd(random.uniform(0.4, 0.9)))
+        h2 = http_fetch_html(u)
+        if not h2:
+            return None
+        try:
+            parsed = parse_product_page_dom(h2, u, marketplace, src)
+        except Exception:
+            return None
+        if not _http_row_ok(parsed):
+            return None
+        rows.append(apply_selected_fields_to_row(parsed, selected_fields))
+    return rows or None
+
+
+def http_search_top_urls(search_url: str, base_domain: str, n: int = 2) -> List[str]:
+    """First n search-result cards in DOM order (same cards the browser flow clicks). [] => use browser."""
+    html = http_fetch_html(search_url)
+    if not html:
+        return []
+    out: List[str] = []
+    for card in BeautifulSoup(html, "lxml").select("div[data-component-type='s-search-result'][data-asin]"):
+        a = card.select_one("h2 a[href*='/dp/'], h2 a[href*='/gp/product/'], a.a-link-normal[href*='/dp/']")
+        m = re.search(r"/(?:dp|gp/product|gp/aw/d)/([A-Z0-9]{10})", (a.get("href", "") if a else ""))
+        asin = m.group(1) if m else (card.get("data-asin", "") or "").strip().upper()
+        if re.fullmatch(r"[A-Z0-9]{10}", asin):
+            u = f"{base_domain}/dp/{asin}"
+            if u not in out:
+                out.append(u)
+        if len(out) >= n:
+            break
+    return out
+
+
 def http_try_isbn(target_isbn: str, base_domain: str, marketplace: str, src: str, selected_fields):
     """HTTP-first ISBN lookup: /dp/<isbn10>. Accepts only a Hardcover/Paperback/Board Book page whose ISBN matches
     (so the binding-priority rules stay identical). Anything else -> None -> normal browser flow."""
@@ -145,7 +276,7 @@ def http_try_isbn(target_isbn: str, base_domain: str, marketplace: str, src: str
         parsed = parse_product_page_dom(html, url, marketplace, src)
     except Exception:
         return None
-    if not parsed or classify_binding_priority(parsed.get("binding", "")) != "priority":
+    if not _http_row_ok(parsed) or classify_binding_priority(parsed.get("binding", "")) != "priority":
         return None
     if not isbns_match(target_isbn, parsed.get("isbn10", ""), parsed.get("isbn13", ""), parsed.get("isbn10", "")):
         return None
@@ -443,6 +574,11 @@ def _launch_browser_session_raw(p, browser_name: str = "edge", profile_suffix: s
         "--disable-blink-features=AutomationControlled",
         "--no-sandbox",
         "--disable-dev-shm-usage",
+        # keep the persistent profile small (cookies/sessions are kept, disk cache is not)
+        "--disk-cache-size=1",
+        "--media-cache-size=1",
+        "--disable-gpu-shader-disk-cache",
+        "--disable-background-networking",
     ]
     if not headless:
         args.append("--start-maximized")
@@ -1256,6 +1392,7 @@ def run_extraction_worker(
         headless=cur_headless,
         visibility_toggle_requested=False,
         rows=[],
+        failed_items=[],
     )
 
     if sync_playwright is None:
@@ -1263,12 +1400,28 @@ def run_extraction_worker(
         return
 
     try:
+        clean_profile_cache()  # start every run from a small profile
+    except Exception:
+        pass
+
+    try:
         with sync_playwright() as p:
             session, page, _ = launch_browser_session(p, b_name, "extractor", headless=cur_headless)
             force_single_tab(page)
 
             last_http_hit = False
+            failed_list: List[Dict[str, Any]] = []
+            _pending = {"entry": None, "before": 0}
+
+            def _flush_pending(reason: str = "no rows found"):
+                ent = _pending["entry"]
+                if ent is not None and len(extracted_all) == _pending["before"]:
+                    failed_list.append({**{k: ent.get(k) for k in ("mode", "query", "source", "top_n", "max_pages") if ent.get(k) is not None}, "reason": reason})
+                    update_progress(failed_items=list(failed_list))
+                _pending["entry"] = None
+
             for idx, entry in enumerate(items):
+                _flush_pending()
                 toggled_to = should_relaunch_for_visibility()
                 if toggled_to is not None and toggled_to != cur_headless:
                     cur_headless = toggled_to
@@ -1293,7 +1446,10 @@ def run_extraction_worker(
                         brk = spd(random.uniform(7.0, 12.0))
                         update_progress(status_msg=f"☕ Random break ({brk:.1f}s)...")
                         time.sleep(brk)
+                _pending["entry"] = {**entry, "mode": item_mode}
+                _pending["before"] = len(extracted_all)
                 _hits_before = HTTP_STATS["hit"]
+                _fb_before = HTTP_STATS["fallback"]
 
                 update_progress(
                     completed=idx,
@@ -1364,7 +1520,20 @@ def run_extraction_worker(
                     pages_to_crawl = max(1, min(25, item_pages))
                     current_page_url = start_url
 
+                    _link_done = False
+                    if HTTP_FIRST and re.search(r"/(?:dp|gp/product)/[A-Z0-9]{10}", start_url):
+                        _hr = http_extract_bindings(start_url, link_domain, link_host, src, selected_fields)
+                        HTTP_STATS["hit" if _hr else "fallback"] += 1
+                        if _hr:
+                            extracted_all.extend(_hr)
+                            save_checkpoint_rows(_hr)
+                            update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all),
+                                            status_msg=f"⚡ HTTP hit ({HTTP_STATS['hit']} hit / {HTTP_STATS['fallback']} browser fallback)")
+                            _link_done = True
+
                     for pg_num in range(1, pages_to_crawl + 1):
+                        if _link_done:
+                            break
                         if not safe_goto_url(page, current_page_url):
                             break
 
@@ -1388,14 +1557,21 @@ def run_extraction_worker(
                         book_urls = extract_book_urls_from_listing_html(html_now, link_domain)
                         book_urls = slide_and_harvest_carousel_books(page, link_domain, book_urls)
 
+                        _prev_http = False
                         for b_idx, book_url in enumerate(book_urls):
                             if b_idx > 0:
-                                time.sleep(spd(random.uniform(2.0, 4.5)))
-                            if not safe_goto_url(page, book_url):
-                                continue
-                            binding_rows = extract_all_visible_bindings_from_current_page(
-                                page, link_domain, link_host, src, selected_fields
-                            )
+                                time.sleep(random.uniform(0.4, 1.0) if _prev_http else spd(random.uniform(2.0, 4.5)))
+                            binding_rows = None
+                            if HTTP_FIRST:
+                                binding_rows = http_extract_bindings(book_url, link_domain, link_host, src, selected_fields)
+                                HTTP_STATS["hit" if binding_rows else "fallback"] += 1
+                            _prev_http = bool(binding_rows)
+                            if binding_rows is None:
+                                if not safe_goto_url(page, book_url):
+                                    continue
+                                binding_rows = extract_all_visible_bindings_from_current_page(
+                                    page, link_domain, link_host, src, selected_fields
+                                )
                             if binding_rows:
                                 extracted_all.extend(binding_rows)
                                 save_checkpoint_rows(binding_rows)
@@ -1410,12 +1586,33 @@ def run_extraction_worker(
 
                 elif item_mode == "title_author":
                     search_url = f"{base_domain}/s?k={quote_plus(q)}&i=stripbooks"
-                    if not safe_goto_url(page, search_url):
+                    _ta_done = False
+                    if HTTP_FIRST:
+                        _urls = http_search_top_urls(search_url, base_domain, 2)
+                        _got = []
+                        for _i, _u in enumerate(_urls):
+                            if _i > 0:
+                                time.sleep(spd(random.uniform(0.4, 0.9)))
+                            _r = http_extract_bindings(_u, base_domain, marketplace, src, selected_fields)
+                            HTTP_STATS["hit" if _r else "fallback"] += 1
+                            if _r is None:  # this card needs the real browser
+                                if safe_goto_url(page, _u):
+                                    _r = extract_all_visible_bindings_from_current_page(page, base_domain, marketplace, src, selected_fields)
+                            _got += (_r or [])
+                        if _urls:
+                            _ta_done = True
+                            if _got:
+                                extracted_all.extend(_got)
+                                save_checkpoint_rows(_got)
+                                update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all),
+                                                status_msg=f"⚡ HTTP hit ({HTTP_STATS['hit']} hit / {HTTP_STATS['fallback']} browser fallback)")
+
+                    if not _ta_done and not safe_goto_url(page, search_url):
                         update_progress(completed=idx + 1)
                         continue
 
                     result_cards = page.locator("div[data-component-type='s-search-result']")
-                    card_count = min(2, result_cards.count())
+                    card_count = 0 if _ta_done else min(2, result_cards.count())
 
                     for c_idx in range(card_count):
                         if c_idx > 0:
@@ -1604,12 +1801,22 @@ def run_extraction_worker(
                             save_checkpoint_rows(batch_saved_rows)
                         update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
 
-                last_http_hit = HTTP_STATS["hit"] > _hits_before
+                last_http_hit = HTTP_STATS["hit"] > _hits_before and HTTP_STATS["fallback"] == _fb_before
                 update_progress(completed=idx + 1)
 
+            _flush_pending()
             close_browser_session(session)
     except Exception as e:
+        try:
+            _flush_pending(f"error: {e}")
+        except Exception:
+            pass
         update_progress(last_error=str(e), status_msg=f"Error: {e}")
+
+    try:
+        clean_profile_cache()  # browser is closed now, so cache folders are no longer locked
+    except Exception:
+        pass
 
     update_progress(
         running=False,

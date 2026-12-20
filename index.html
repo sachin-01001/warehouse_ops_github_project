@@ -325,6 +325,13 @@
         </div>
         <button type="submit" class="btn" style="width:100%;justify-content:center;padding:11px;">Sign In</button>
       </form>
+      <details id="cloudConnectBox" style="margin-top:14px;font-size:12px;color:var(--muted);">
+        <summary style="cursor:pointer;">☁ Naya device? Cloud se connect karein (Admin key chahiye)</summary>
+        <input type="text" id="loginCloudUrl" placeholder="Web app URL" style="margin-top:8px;" />
+        <input type="password" id="loginCloudKey" placeholder="SECRET" autocomplete="off" style="margin-top:6px;" />
+        <button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="cloudConnectFromLogin()">Connect & users laao</button>
+        <div id="loginCloudMsg" style="margin-top:6px;"></div>
+      </details>
     </div>
   </div>
 
@@ -343,6 +350,7 @@
         <span id="siteBadge" class="pill pill-in">Search Site: amazon.in</span>
       </div>
       <div style="display:flex;align-items:center;gap:10px;">
+        <span id="cloudPill" class="pill hidden" title="Cloud sync status">☁ —</span>
         <span id="userBadge" class="pill">User: -</span>
         <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
       </div>
@@ -404,6 +412,12 @@
             <label style="display:flex;align-items:center;gap:6px;margin:0 0 0 6px;font-size:12.5px;color:var(--muted);">Link pages <input type="number" id="uniLinkPages" value="1" min="1" max="25" style="width:70px;padding:6px 8px;" /></label>
           </div>
           <div id="uniPreview" style="font-size:12.5px;color:var(--muted);margin-bottom:8px;">Abhi koi data nahi.</div>
+          <div id="uniTableWrap" class="hidden" style="max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:10px;margin-bottom:10px;">
+            <table style="width:100%;font-size:12px;border-collapse:collapse;">
+              <thead><tr><th style="width:110px;">Type</th><th>Data (edit kar sakte hain)</th><th style="width:130px;">Source</th><th style="width:44px;"></th></tr></thead>
+              <tbody id="uniBody"></tbody>
+            </table>
+          </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
             <button type="button" class="btn btn-combo" onclick="uniRun()">⚡ Run Universal (sirf ON working)</button>
             <button type="button" class="btn btn-secondary btn-sm" onclick="uniParse()">🔍 Preview / Detect</button>
@@ -446,6 +460,17 @@
             <span>Current Item: <b id="currentItemText" style="color:var(--text);">None</b></span>
             <span>Mode: <b>Strict Single Tab</b> • Priority Bindings • Clean Price & Weight (0.xxx)</span>
           </div>
+        </div>
+
+        <div id="failedPanel" class="card hidden" style="border-color:#ef4444;">
+          <div class="card-header">
+            <h3>❌ Failed items (<span id="failedCount">0</span>) — kuch nahi mila / error</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-combo btn-sm" onclick="retryFailedItems()">🔁 Sirf failed dobara chalao</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="copyFailedItems()">📋 Copy list</button>
+            </div>
+          </div>
+          <div style="max-height:180px;overflow:auto;font-size:12px;" id="failedList"></div>
         </div>
 
         <div class="grid-2">
@@ -742,6 +767,36 @@
               </thead>
               <tbody id="adminUsersBody"></tbody>
             </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px;border-color:#3b82f6;">
+          <div class="card-header">
+            <h3>☁️ Cloud Sync (Google Script) — sirf Admin ko dikhta hai</h3>
+            <span id="cloudAdminPill" class="pill">OFF</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;">Ek Google Apps Script URL se laptop/phone ka Users, Extracted Rows, Stock Master, Packing Sheet aur Box QC data sync hota hai (GitHub API/token nahi chahiye). Setup: <code>google_apps_script/Code.gs</code> ke upar likhe 5 steps.</p>
+          <div class="grid-3" style="margin-bottom:10px;">
+            <input type="text" id="cloudUrl" placeholder="Web app URL (https://script.google.com/macros/s/.../exec)" />
+            <input type="password" id="cloudKey" placeholder="SECRET (Code.gs wala)" autocomplete="off" />
+            <input type="text" id="cloudDevice" placeholder="Device naam (e.g. Laptop / Phone)" />
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:10px;font-size:13px;">
+            <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="cloudEnabled" /> Auto Sync ON</label>
+            <label style="display:flex;align-items:center;gap:6px;">Har <input type="number" id="cloudInterval" min="5" max="10" value="7" style="width:64px;padding:5px 8px;" /> sec (5–10)</label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-success btn-sm" onclick="cloudSaveCfg()">💾 Save & Connect</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cloudTest()">🔌 Test connection</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cloudSyncNow()">🔄 Sync abhi</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cloudForceFull()">⬆️ Is device ka sab data dobara upload</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="cloudResetRemote()">🗑 Cloud data clear</button>
+          </div>
+          <div id="cloudStatusLine" style="font-size:12px;color:var(--muted);margin-top:10px;">Status: —</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+            <strong style="font-size:13px;">🧹 Folder size:</strong>
+            <span id="diskLine" style="font-size:12px;color:var(--muted);">—</span>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cleanBrowserCache()">Browser cache saaf karo</button>
           </div>
         </div>
       </div>
@@ -1157,6 +1212,7 @@ checkHelper(false);
           document.getElementById("progressText").textContent = st.status_msg || "";
           const capBanner = document.getElementById("captchaAlertBanner");
           if (capBanner) capBanner.classList.toggle("hidden", !st.captcha_paused);
+          renderFailedItems(st.failed_items);
           if (st.rows && st.rows.length) {
             extractedRows = dedupeRows([...extractedRows.slice(0, baseCount), ...st.rows]);
             localStorage.setItem("book_rows_v33", JSON.stringify(extractedRows));
@@ -1177,14 +1233,16 @@ checkHelper(false);
   /* ================= UNIVERSAL INPUT ================= */
   let uniFiles = [];
   let uniItems = [];
+  let uniDirty = false;
   function uniToggle(btn) { btn.classList.toggle("on"); uniRenderPreview(); }
   function uniAddFiles(fl) {
+    uniDirty = true;
     uniFiles = uniFiles.concat(Array.from(fl || []));
     document.getElementById("uniFiles").textContent = uniFiles.length ? "📎 " + uniFiles.map(f => f.name).join(" • ") : "";
     uniParse();
   }
   function uniClear() {
-    uniFiles = []; uniItems = [];
+    uniFiles = []; uniItems = []; uniDirty = false;
     document.getElementById("uniText").value = "";
     document.getElementById("uniFileInput").value = "";
     document.getElementById("uniFiles").textContent = "";
@@ -1192,7 +1250,7 @@ checkHelper(false);
   }
   async function uniParse() {
     const txt = document.getElementById("uniText").value;
-    if (!uniFiles.length && !txt.trim()) { uniItems = []; uniRenderPreview(); return false; }
+    if (!uniFiles.length && !txt.trim()) { uniItems = []; uniDirty = false; uniRenderPreview(); return false; }
     const ok = await checkHelper(false);
     if (!ok) { alert("Local server offline hai! start_helper.bat run karein."); return false; }
     const fd = new FormData();
@@ -1204,6 +1262,7 @@ checkHelper(false);
       if (!resp.ok) { alert((await resp.json()).detail || "Parse failed"); return false; }
       const d = await resp.json();
       uniItems = d.items || [];
+      uniDirty = false;
       const errs = (d.files || []).filter(f => f.error).map(f => `${f.file}: ${f.error}`);
       if (errs.length) alert(errs.join("\n"));
       uniRenderPreview();
@@ -1233,9 +1292,29 @@ checkHelper(false);
     document.getElementById("uniPreview").innerHTML = uniItems.length
       ? `Detect hua: <b>${c.isbn}</b> ISBN • <b>${c.link}</b> Link • <b>${c.title}</b> Title/Author &nbsp;→&nbsp; ON working ke hisaab se <b style="color:#34d399;">${run.length}</b> item chalenge`
       : "Abhi koi data nahi.";
+    const wrap = document.getElementById("uniTableWrap");
+    wrap.classList.toggle("hidden", !uniItems.length);
+    document.getElementById("uniBody").innerHTML = uniItems.slice(0, 500).map((it, i) => `
+      <tr>
+        <td><select onchange="uniEdit(${i},'kind',this.value)" style="padding:4px;">
+          ${["isbn","link","title"].map(k => `<option value="${k}" ${it.kind === k ? "selected" : ""}>${k === "title" ? "Title/Author" : k.toUpperCase()}</option>`).join("")}
+        </select></td>
+        <td><input type="text" value="${escapeAttr(it.query)}" onchange="uniEdit(${i},'query',this.value)" style="padding:4px 6px;" /></td>
+        <td style="color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;">${escapeAttr(it.source || "")}</td>
+        <td><button type="button" class="btn btn-danger btn-sm" title="Hatao" onclick="uniDelete(${i})">✕</button></td>
+      </tr>`).join("") + (uniItems.length > 500 ? `<tr><td colspan="4" style="color:var(--muted);">… pehle 500 dikh rahe hain (baaki bhi chalenge)</td></tr>` : "");
   }
+  function escapeAttr(v) { return String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"); }
+  function uniEdit(i, field, val) {
+    if (!uniItems[i]) return;
+    uniItems[i][field] = field === "query" ? cleanStr(val) : val;
+    if (field === "kind") uniItems[i].title = undefined;
+    uniRenderPreview();
+  }
+  function uniDelete(i) { uniItems.splice(i, 1); uniRenderPreview(); }
   async function uniRun() {
-    if (!(await uniParse())) return;
+    const txtNow = document.getElementById("uniText").value;
+    if (uniDirty || (!uniItems.length && (uniFiles.length || txtNow.trim()))) { if (!(await uniParse())) return; }
     const items = uniBuildItems();
     if (!items.length) return alert("Koi item nahi bacha — data check karein ya koi working ON karein.");
     triggerBackendExtract("combined", items, parseInt(document.getElementById("uniLinkPages").value || "1", 10) || 1);
@@ -1246,8 +1325,227 @@ checkHelper(false);
     ["dragenter", "dragover"].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add("over"); }));
     ["dragleave", "drop"].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove("over"); }));
     dz.addEventListener("drop", ev => uniAddFiles(ev.dataTransfer.files));
+    document.getElementById("uniText").addEventListener("input", () => { uniDirty = true; });
     document.getElementById("uniText").addEventListener("change", uniParse);
   })();
+
+
+  /* ================= FAILED ITEMS + RETRY ================= */
+  let lastFailedItems = [];
+  function renderFailedItems(list) {
+    lastFailedItems = Array.isArray(list) ? list : [];
+    const panel = document.getElementById("failedPanel");
+    if (!panel) return;
+    panel.classList.toggle("hidden", !lastFailedItems.length);
+    document.getElementById("failedCount").textContent = lastFailedItems.length;
+    document.getElementById("failedList").innerHTML = lastFailedItems.map(f =>
+      `<div style="padding:4px 0;border-bottom:1px solid var(--border);"><b>${escapeAttr(f.mode || "")}</b> — ${escapeAttr(f.query || "")} <span style="color:var(--muted);">(${escapeAttr(f.source || "")}) ${escapeAttr(f.reason || "")}</span></div>`).join("");
+  }
+  function retryFailedItems() {
+    if (!lastFailedItems.length) return;
+    const items = lastFailedItems.map(f => ({ mode: f.mode, query: f.query, source: f.source || "retry", top_n: f.top_n, max_pages: f.max_pages }));
+    triggerBackendExtract("combined", items, parseInt(document.getElementById("uniLinkPages")?.value || "1", 10) || 1);
+  }
+  function copyFailedItems() {
+    const txt = lastFailedItems.map(f => `${f.mode}\t${f.query}\t${f.source || ""}`).join("\n");
+    navigator.clipboard?.writeText(txt).then(() => alert("Failed list copy ho gayi."), () => alert(txt));
+  }
+
+
+  /* ==== CLOUD SYNC START ==== */
+  const CLOUD_LS = "wh_cloud_cfg_v1";
+  const CLOUD_COLLS = ["users", "boxes", "packing", "rows", "stock"];   // small collections first
+  const CLOUD_PUSH_CHUNK = 1500;
+  const cloud = {
+    cfg: (() => { try { return JSON.parse(localStorage.getItem(CLOUD_LS) || "null") || {}; } catch (e) { return {}; } })(),
+    since: {}, known: {}, firstDone: {}, busy: false, timer: null, lastOk: 0, err: "", pushed: 0, pulled: 0
+  };
+  CLOUD_COLLS.forEach(n => { cloud.known[n] = new Map(); });
+
+  function fnv(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36) + ":" + str.length; }
+  function stableStr(v) {
+    if (v === null || typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return "[" + v.map(stableStr).join(",") + "]";
+    return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stableStr(v[k])).join(",") + "}";
+  }
+  const _stockHashCache = new WeakMap();
+  function cloudHash(name, v) {
+    if (name === "stock" && v && typeof v === "object") { let h = _stockHashCache.get(v); if (!h) { h = fnv(stableStr(v)); _stockHashCache.set(v, h); } return h; }
+    return fnv(stableStr(v));
+  }
+
+  const CLOUD = {
+    users: {
+      snap() { const m = new Map(); for (const u of getUsers()) if (u && u.id) m.set(u.id, u); return m; },
+      apply(ch, first) {
+        const m = (first && ch.size) ? new Map() : new Map(getUsers().map(u => [u.id, u]));
+        for (const [id, r] of ch) { if (r.d) m.delete(id); else m.set(id, r.v); }
+        const list = Array.from(m.values());
+        if (!list.some(u => u.role === "ADMIN" && u.active)) return;   // never lock everyone out
+        saveUsers(list);
+      }
+    },
+    boxes: {
+      snap() { const m = new Map(); for (const r of checkedBoxesList) if (r && r.boxSeries && !m.has(r.boxSeries)) m.set(r.boxSeries, r); return m; },
+      apply(ch) {
+        for (const [id, r] of ch) {
+          const idx = checkedBoxesList.findIndex(x => x.boxSeries === id);
+          if (r.d) { if (idx >= 0) checkedBoxesList.splice(idx, 1); }
+          else if (idx >= 0) checkedBoxesList[idx] = r.v; else checkedBoxesList.unshift(r.v);
+        }
+        renderCheckedBoxesTable();
+      }
+    },
+    packing: {
+      snap() { return new Map(packingRowsBySeries); },
+      apply(ch) {
+        for (const [id, r] of ch) { if (r.d) packingRowsBySeries.delete(id); else packingRowsBySeries.set(id, r.v); }
+        let rc = 0; packingRowsBySeries.forEach(a => { rc += a.length; });
+        const b = document.getElementById("packingSheetBadge");
+        if (b) b.textContent = `${rc.toLocaleString()} Packing Rows (${packingRowsBySeries.size} Boxes)`;
+      }
+    },
+    rows: {
+      snap() { const m = new Map(); for (const r of extractedRows) { const k = rowDedupKey(r); if (k && k !== "||") m.set(k, r); } return m; },
+      apply(ch) {
+        const m = new Map(); for (const r of extractedRows) { const k = rowDedupKey(r); if (k && k !== "||") m.set(k, r); }
+        for (const [id, r] of ch) { if (r.d) m.delete(id); else m.set(id, r.v); }
+        extractedRows = Array.from(m.values());
+        try { localStorage.setItem("book_rows_v33", JSON.stringify(extractedRows)); } catch (e) {}
+        renderResultsTable();
+      }
+    },
+    stock: {
+      snap() { return stockMasterMap; },
+      apply(ch) {
+        for (const [id, r] of ch) { if (r.d) stockMasterMap.delete(id); else stockMasterMap.set(id, r.v); }
+        const b = document.getElementById("stockCountBadge");
+        if (b) b.textContent = `${stockMasterMap.size.toLocaleString()} Stock ISBNs`;
+      }
+    }
+  };
+
+  async function cloudCall(body) {
+    const r = await fetch(cloud.cfg.url, { method: "POST", body: JSON.stringify(Object.assign({ key: cloud.cfg.key, device: cloud.cfg.device || "device" }, body)), redirect: "follow" });
+    const t = await r.text();
+    let j; try { j = JSON.parse(t); } catch (e) { throw new Error("Script ne JSON nahi diya — URL sahi hai? Deploy 'Anyone' hai?"); }
+    if (!j.ok) throw new Error(j.error || "cloud error");
+    return j;
+  }
+
+  function cloudStatusText() {
+    if (!cloud.cfg.enabled) return "Cloud sync OFF";
+    if (cloud.err) return "⚠ " + cloud.err;
+    if (cloud.busy) return "syncing…";
+    return cloud.lastOk ? `synced ${new Date(cloud.lastOk).toLocaleTimeString()} (↑${cloud.pushed} ↓${cloud.pulled})` : "connecting…";
+  }
+  function cloudRenderStatus() {
+    const pill = document.getElementById("cloudPill");
+    if (pill) { pill.classList.toggle("hidden", !cloud.cfg.enabled); pill.textContent = "☁ " + (cloud.err ? "retrying" : (cloud.busy ? "syncing" : (cloud.lastOk ? "synced " + new Date(cloud.lastOk).toLocaleTimeString() : "—"))); pill.title = cloudStatusText(); }
+    const line = document.getElementById("cloudStatusLine"); if (line) line.textContent = "Status: " + cloudStatusText();
+    const ap = document.getElementById("cloudAdminPill"); if (ap) { ap.textContent = cloud.cfg.enabled ? (cloud.err ? "ERROR" : "ON") : "OFF"; ap.className = "pill " + (cloud.cfg.enabled && !cloud.err ? "pill-ok" : ""); }
+  }
+
+  async function cloudCycle(force) {
+    const c = cloud;
+    if (!c.cfg.enabled || !c.cfg.url || !c.cfg.key || c.busy) return;
+    if (typeof document !== "undefined" && document.hidden && !force) return;
+    c.busy = true; cloudRenderStatus();
+    try {
+      for (let round = 0; round < 30; round++) {
+        const push = {}, staged = {}; let truncatedPush = false;
+        for (const name of CLOUD_COLLS) {
+          if (!c.firstDone[name]) continue;             // never push before this collection was pulled once
+          const snap = CLOUD[name].snap(), known = c.known[name], out = {}, hs = {}; let n = 0;
+          for (const [id, v] of snap) {
+            const h = cloudHash(name, v);
+            if (known.get(id) !== h) { out[id] = { v }; hs[id] = h; if (++n >= CLOUD_PUSH_CHUNK) { truncatedPush = true; break; } }
+          }
+          if (n < CLOUD_PUSH_CHUNK) for (const id of known.keys()) if (!snap.has(id)) { out[id] = { d: 1 }; hs[id] = null; if (++n >= CLOUD_PUSH_CHUNK) { truncatedPush = true; break; } }
+          if (n) { push[name] = out; staged[name] = hs; }
+        }
+        const resp = await cloudCall({ since: c.since, push });
+        for (const name of Object.keys(push)) for (const id of Object.keys(push[name])) { if (staged[name][id] === null) c.known[name].delete(id); else c.known[name].set(id, staged[name][id]); c.pushed++; }
+        for (const name of CLOUD_COLLS) {
+          const raw = resp.changes && resp.changes[name];
+          const ch = new Map(raw ? Object.entries(raw) : []);
+          const first = !c.firstDone[name];
+          if (ch.size || first) {
+            if (ch.size) CLOUD[name].apply(ch, first);
+            for (const [id, r] of ch) { if (r.d) c.known[name].delete(id); else c.known[name].set(id, cloudHash(name, r.v)); }
+            c.pulled += ch.size;
+          }
+          if (resp.seq && resp.seq[name] !== undefined) c.since[name] = resp.seq[name];
+          if (!(resp.more && resp.more[name])) c.firstDone[name] = true;
+        }
+        const more = resp.more && Object.values(resp.more).some(Boolean);
+        if (!more && !truncatedPush) break;
+      }
+      c.lastOk = Date.now(); c.err = "";
+    } catch (e) { c.err = e.message || String(e); }
+    finally { c.busy = false; cloudRenderStatus(); }
+  }
+
+  function cloudStart() {
+    if (cloud.timer) { clearInterval(cloud.timer); cloud.timer = null; }
+    if (!cloud.cfg.enabled || !cloud.cfg.url) { cloudRenderStatus(); return; }
+    const sec = Math.min(10, Math.max(5, parseInt(cloud.cfg.interval || 7, 10) || 7));
+    cloud.timer = setInterval(() => cloudCycle(false), sec * 1000);
+    cloudCycle(true);
+  }
+  function cloudPersist() { try { localStorage.setItem(CLOUD_LS, JSON.stringify(cloud.cfg)); } catch (e) {} }
+  function cloudFillForm() {
+    const g = id => document.getElementById(id); if (!g("cloudUrl")) return;
+    g("cloudUrl").value = cloud.cfg.url || ""; g("cloudKey").value = cloud.cfg.key || ""; g("cloudDevice").value = cloud.cfg.device || "";
+    g("cloudEnabled").checked = !!cloud.cfg.enabled; g("cloudInterval").value = cloud.cfg.interval || 7;
+    const box = g("cloudConnectBox"); if (box) box.classList.toggle("hidden", !!cloud.cfg.url);
+  }
+  function cloudSaveCfg() {
+    const g = id => document.getElementById(id);
+    const url = cleanStr(g("cloudUrl").value), key = g("cloudKey").value.trim();
+    if (g("cloudEnabled").checked && (!/^https:\/\/script\.google\.com\/.+\/exec/.test(url) || !key)) return alert("Web app URL (…/exec) aur SECRET dono dalein.");
+    const urlChanged = url !== cloud.cfg.url || key !== cloud.cfg.key;
+    cloud.cfg = { url, key, device: cleanStr(g("cloudDevice").value) || "device", enabled: g("cloudEnabled").checked, interval: Math.min(10, Math.max(5, parseInt(g("cloudInterval").value || "7", 10) || 7)) };
+    if (urlChanged) { cloud.since = {}; cloud.firstDone = {}; CLOUD_COLLS.forEach(n => cloud.known[n].clear()); }
+    cloudPersist(); cloud.err = ""; cloudStart(); cloudFillForm();
+  }
+  async function cloudTest() {
+    const g = id => document.getElementById(id);
+    const saved = cloud.cfg; cloud.cfg = Object.assign({}, saved, { url: cleanStr(g("cloudUrl").value), key: g("cloudKey").value.trim() });
+    try { const r = await cloudCall({ action: "ping" }); alert("✅ Connected. Cloud records: " + JSON.stringify(r.seq)); }
+    catch (e) { alert("❌ " + e.message); }
+    finally { cloud.cfg = saved; }
+  }
+  function cloudSyncNow() { if (!cloud.cfg.enabled) return alert("Pehle Auto Sync ON karke Save karein."); cloudCycle(true); }
+  function cloudForceFull() {
+    if (!cloud.cfg.enabled) return alert("Pehle Auto Sync ON karein.");
+    if (!confirm("Is device ka sab data cloud par dobara bheja jayega (last-write-wins). Aage badhein?")) return;
+    CLOUD_COLLS.forEach(n => cloud.known[n].clear()); cloudCycle(true);
+  }
+  async function cloudResetRemote() {
+    if (!cloud.cfg.url) return alert("Pehle URL save karein.");
+    if (!confirm("Cloud ka SAARA data hat jayega (devices ka local data nahi). Pakka?")) return;
+    try { await cloudCall({ action: "reset" }); cloud.since = {}; alert("Cloud data clear. Kisi ek device par 'sab data dobara upload' dabayein."); }
+    catch (e) { alert("❌ " + e.message); }
+  }
+  async function cloudConnectFromLogin() {
+    const m = document.getElementById("loginCloudMsg"), url = cleanStr(document.getElementById("loginCloudUrl").value), key = document.getElementById("loginCloudKey").value.trim();
+    if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(url) || !key) { m.textContent = "URL (…/exec) aur SECRET dalein."; return; }
+    cloud.cfg = { url, key, device: "device", enabled: true, interval: 7 }; cloud.since = {}; cloud.firstDone = {};
+    cloudPersist(); m.textContent = "Connect ho raha hai…"; await cloudCycle(true);
+    m.textContent = cloud.err ? "❌ " + cloud.err : "✅ Connected — ab apne ID/password se login karein.";
+    cloudStart(); cloudFillForm();
+  }
+  async function refreshDiskLine() {
+    const el = document.getElementById("diskLine"); if (!el) return;
+    try { const d = await (await fetch(`${API_BASE}/maintenance/disk`)).json(); el.textContent = `bot profile: ${d.profiles_mb} MB`; } catch (e) { el.textContent = "local server offline"; }
+  }
+  async function cleanBrowserCache() {
+    try { const r = await fetch(`${API_BASE}/maintenance/clean-cache`, { method: "POST" }); const d = await r.json(); if (!r.ok) return alert(d.detail || "Failed"); alert(`✅ ${d.freed_mb} MB saaf hua. Ab profile: ${d.profiles_mb} MB`); refreshDiskLine(); }
+    catch (e) { alert("Local server offline hai."); }
+  }
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (!document.hidden) cloudCycle(true); });
+  /* ==== CLOUD SYNC END ==== */
 
   async function confirmCaptchaResume() {
     try {
@@ -1893,7 +2191,7 @@ checkHelper(false);
       }
       if (pill) pill.textContent = `Sync: OK (S:v${lastStockSyncVer} / P:v${lastPackingSyncVer})`;
     } catch (_) {
-      if (pill) pill.textContent = "Sync: Retrying (5s)";
+      if (pill) pill.textContent = cloud.cfg.enabled ? "Local server off — cloud sync active" : "Sync: Retrying (5s)";
     }
   }
 
@@ -1955,6 +2253,9 @@ checkHelper(false);
   updateAllCounters();
   renderResultsTable();
 bootSession();
+  cloudFillForm();
+  cloudStart();
+  refreshDiskLine();
 </script>
 </body>
 </html>

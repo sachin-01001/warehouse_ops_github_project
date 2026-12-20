@@ -10,6 +10,7 @@ from typing import List, Optional, Dict, Any
 from urllib.parse import quote_plus, urlparse, urljoin, parse_qs, urlencode, urlunparse
 
 from bs4 import BeautifulSoup
+from fastapi.responses import FileResponse
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -60,6 +61,36 @@ class ExtractRequest(BaseModel):
 
 class VisibilityRequest(BaseModel):
     headless: bool
+
+
+@app.get("/")
+def serve_ui():
+    """Laptop par http://localhost:8000/ se UI khulti hai (GitHub Pages ki zaroorat nahi)."""
+    f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
+    if os.path.exists(f):
+        return FileResponse(f)
+    raise HTTPException(status_code=404, detail="index.html server.py ke saath rakhein")
+
+
+@app.get("/maintenance/disk")
+def maintenance_disk():
+    return disk_report()
+
+
+@app.post("/maintenance/clean-cache")
+def maintenance_clean_cache():
+    if PROGRESS_STATE.get("running"):
+        raise HTTPException(status_code=409, detail="Extraction chal raha hai — khatam hone ke baad clean karein.")
+    return {**clean_profile_cache(), **disk_report()}
+
+
+@app.middleware("http")
+async def _allow_private_network(request, call_next):
+    """HTTPS page (GitHub Pages) -> http://localhost needs this header on the CORS preflight."""
+    resp = await call_next(request)
+    if request.headers.get("access-control-request-private-network"):
+        resp.headers["Access-Control-Allow-Private-Network"] = "true"
+    return resp
 
 
 @app.get("/health")
@@ -531,6 +562,29 @@ def _classify_cells(cells: List[str], src: str) -> List[Dict[str, Any]]:
     return out
 
 
+
+def _ocr_image(img) -> str:
+    """OCR with preprocessing (grayscale, upscale small images, autocontrast, sharpen) and several
+    Tesseract page-segmentation modes; keeps the result that yields the most valid ISBNs / longest text."""
+    from PIL import ImageOps, ImageFilter
+    g = ImageOps.grayscale(img.convert("RGB"))
+    if g.width < 1800:
+        f = 1800 / max(1, g.width)
+        g = g.resize((int(g.width * f), int(g.height * f)))
+    g = ImageOps.autocontrast(g).filter(ImageFilter.SHARPEN)
+    best, best_score = "", -1
+    for cfg in ("--psm 6", "--psm 4", "--psm 11"):
+        try:
+            txt = pytesseract.image_to_string(g, config=cfg)
+        except Exception:
+            continue
+        isbn_hits = sum(1 for m in _ISBN_RE.finditer(txt) if _isbn_valid(m.group(1)))
+        score = isbn_hits * 1000 + len(txt.strip())
+        if score > best_score:
+            best, best_score = txt, score
+    return best
+
+
 def _rows_from_pdf(content: bytes) -> List[List[str]]:
     rows: List[List[str]] = []
     if pdfplumber is not None:
@@ -557,7 +611,7 @@ def _rows_from_pdf(content: bytes) -> List[List[str]]:
         try:
             with pdfplumber.open(io.BytesIO(content)) as pdf:
                 for pg in pdf.pages[:30]:
-                    txt = pytesseract.image_to_string(pg.to_image(resolution=200).original)
+                    txt = _ocr_image(pg.to_image(resolution=250).original)
                     rows += [[ln] for ln in txt.splitlines()]
         except Exception:
             pass
@@ -584,7 +638,7 @@ def _rows_from_bytes(name: str, content: bytes) -> List[List[str]]:
     if n.endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")):
         if Image is None or pytesseract is None:
             raise HTTPException(status_code=501, detail="Image OCR needs: pip install pytesseract Pillow + Tesseract installed")
-        txt = pytesseract.image_to_string(Image.open(io.BytesIO(content)))
+        txt = _ocr_image(Image.open(io.BytesIO(content)))
         return [[ln] for ln in txt.splitlines()]
     text = content.decode("utf-8-sig", errors="ignore")
     head = text[:3000]

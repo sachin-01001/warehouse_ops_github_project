@@ -1,40 +1,38 @@
 # Warehouse Ops & Universal Book Extractor Studio
 
-FastAPI backend (`server.py`, port 8000) + single-file UI (`index.html`, served at `/`).
+Files: `server.py` (API) · `worker.py` (scraping) · `index.html` (UI) · `google_apps_script/Code.gs` (cloud sync) ·
+`pack_project.py` (zip) · `clean_project.py` (folder size) · `.env.example`
 
-## Start in 3 steps (Windows)
+## Laptop par chalana
+1. `pip install -r requirements.txt` aur `python -m playwright install chromium`
+2. `python server.py` (ya apna `start_helper.bat`)
+3. Browser me **http://localhost:8000/** kholein.
 
-1. Install Python 3.10+ (tick "Add to PATH").
-2. Double-click **`start_helper.bat`** (it runs `run_server.bat`, which creates `.venv`, installs `requirements.txt` and the Playwright browsers on first run).
-3. The UI opens at **http://localhost:8000**. Demo logins (change them in the Admin tab):
-   `admin / Admin@123` · `packer / Packer@123` · `extractor / Extract@123`
+## Folder size (500 MB+) kyun badhta hai
+Har run ka Chromium cache `bot_profile_v33_*` folder me jama hota tha. Ab:
+- Browser cache limit ke saath chalta hai, aur **har run ke start/end par cache apne-aap saaf** hota hai (login/cookies/CAPTCHA-clearance safe rehte hain).
+- Admin tab → **Browser cache saaf karo** button, ya `python clean_project.py` (poora reset: `--full`).
+- `.venv` aur `pip` packages ka size alag hai — wo normal hai; zip/GitHub me `.venv` jata nahi.
+- `python pack_project.py` → profile, cache, `.env` hata kar chhota zip banata hai.
 
-Manual start: `pip install -r requirements.txt && python -m playwright install chromium firefox && python -m uvicorn server:app --port 8000`
+## Multi-device sync (laptop + phone) — GitHub token nahi, Google Script se
+Sync hota hai: Users, Extracted Rows, Stock Master, Packing Sheet, Box QC. Har 5–10 sec. Controls sirf **Admin tab** me; data sab IDs se sync.
+1. `google_apps_script/Code.gs` kholein → script.google.com par naya project → paste → **SECRET** badlein (lamba random).
+2. Deploy → New deployment → Web app → Execute as **Me**, access **Anyone** → URL copy (`…/exec`).
+3. Laptop par admin login → Admin → ☁ Cloud Sync → URL + SECRET → **Auto Sync ON** → Save & Connect.
+4. Phone par: GitHub Pages link kholein → login screen par **"Naya device? Cloud se connect"** me URL + SECRET → Connect → apne ID/password se login. Phone par stock/QC/results laptop se aa jayenge, aur laptop band ho to bhi QC wahin se aage chalta hai.
 
-## Fast-test checklist (about 60 seconds, no Amazon needed)
+## GitHub par host (sirf UI)
+1. Repo banayein, `index.html` (+ chahein to baaki files) upload karein. `.env`, `bot_profile*`, SECRET **mat** daalein (`.gitignore` ready hai).
+2. Settings → Pages → Branch `main` / root → link milta hai.
+3. Phone me wahi link kholein. Scraping sirf laptop par chalti hai (server.py wahin chalta hai); phone par data dekhna/QC/stock chalta hai.
 
-| Check | How |
-|---|---|
-| Server alive | open `http://localhost:8000/health` |
-| Extractor UI, table, filters, exports | Login `extractor` → **Load sample inputs** → tick **Mock fixture mode** → **Run batch**. Rows appear instantly; try the filter box, binding pills, **Columns**, `.xlsx`/`.csv`. |
-| Pipeline without browser | tick **Dry run** instead of Mock |
-| Section 5 sequence reset | put 2 lines in Section 5, Top-N = 3 → sequence restarts at 1 per input |
-| Rank tab | Login `extractor` → Tab 2 → **Mock fixture mode** → Run → export 2-sheet `.xlsx` |
-| Stock & QC | Login `packer` → **Load sample data** → Box Series `BX-001` → scan a listed barcode (manual input) → fill weight → **QC OK**. Scans within 3 s are ignored. The log re-syncs every 5 s. |
-| Admin | Login `admin` → create user, reset password, toggle active, trigger stock sync |
+## Dhyan rakhein
+- Default `admin / 12345678` badal dein. Public GitHub repo me `index.html` ke andar default users dikhte hain.
+- Users ke passwords app me `btoa` (reversible) hain aur cloud me bhi isi form me jate hain; Drive file sirf aapke account me hai, par SECRET kisi ko na dein.
+- Sync last-write-wins hai: do devices ek hi record ek saath badlen to baad wala jeetta hai.
+- Tab chhupa ho (background) to polling ruk jaati hai; wapas aate hi turant sync.
+- Google Apps Script ki daily limits hoti hain; bahut saare devices 5 sec par khuli chhodne se bachein.
 
-## Live Amazon runs
-
-- Untick Mock/Dry run. Choose marketplace + browser (Edge default, falls back to Chromium if Edge is missing).
-- **Background Browser (Headless)** can be flipped mid-run; the switch is applied between items (or immediately on a CAPTCHA, which forces a visible window).
-- **Fast Test / Turbo** shortens post-load pauses, skips scroll sweeps when results are already present, blocks fonts/media, and retries fewer times. Use **Max items** for quick samples.
-- CAPTCHA: the run pauses, a banner appears, you solve it in the browser window, then press **Resume** (it also auto-detects completion).
-- Progress is checkpointed to `progress_checkpoint.json`; use **Resume checkpoint** after a stop/crash.
-- One shared browser session is reused across runs (single tab enforced). Admin → *Close shared browser* resets it.
-
-## Notes & limits
-
-- Amazon changes its page markup often. Selectors live in the `EXTRACT_JS`, `LISTING_JS` and `RANK_JS` constants at the top of the scraping section of `server.py` — adjust there if a field comes back empty. Box-set expansion and the Best Sellers card parsing are best-effort.
-- The Top 1-100 rank run reads Best Sellers (Books) pages 1-2 per marketplace; with "detect binding" on it visits each product to keep only Hardcover/Paperback (slower — use Turbo or mock for testing).
-- Automated access may be restricted by Amazon's terms; keep volumes and pacing reasonable.
-- Data lives in `data/` (`users.json`, `warehouse.db`, last stock upload). Back it up before upgrading.
+## Optional .env
+`HTTP_FIRST=1` → ISBN/Link/Title+Author pehle HTTP se, block dikhe to browser fallback.
