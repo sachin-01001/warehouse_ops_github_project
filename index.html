@@ -72,6 +72,15 @@
     .btn-success { background: var(--success); color: #052e16; }
     .btn-warning { background: var(--warning); color: #1c1917; }
     .btn-danger { background: var(--danger); color: #fff; }
+
+    .uni-card { border:1px solid #8b5cf6; background:linear-gradient(180deg,rgba(139,92,246,0.10),rgba(17,24,39,0.9)); border-radius:14px; padding:16px; margin-bottom:16px; }
+    .uni-drop { border:2px dashed var(--border); border-radius:12px; padding:16px; text-align:center; color:var(--muted); font-size:13px; cursor:pointer; transition:.15s; }
+    .uni-drop.over { border-color:#8b5cf6; background:rgba(139,92,246,0.12); color:#fff; }
+    .wk-row { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+    .wk-btn { border:1px solid var(--border); background:#0b1220; color:var(--muted); border-radius:999px; padding:7px 14px; font-size:12.5px; font-weight:600; cursor:pointer; }
+    .wk-btn.on { background:rgba(16,185,129,0.18); border-color:#10b981; color:#34d399; }
+    .wk-btn.on::before { content:"● ON  "; font-size:10px; } .wk-btn:not(.on)::before { content:"○ OFF  "; font-size:10px; }
+    .uni-files { font-size:12px; color:var(--muted); margin-top:8px; }
     .btn-combo { background: linear-gradient(135deg, #8b5cf6, #3b82f6); color: #fff; padding: 11px 18px; font-size: 13.5px; }
     .btn-secondary { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
     .btn-sm { padding: 6px 10px; font-size: 12px; }
@@ -369,6 +378,44 @@
           </div>
         </div>
 
+
+        <div class="uni-card">
+          <div class="card-header">
+            <h3>🌐 Universal Input — Excel / PDF / Image / Title / Title+Author / ISBN / Link (sab ek jagah)</h3>
+            <span id="uniCountBadge" class="pill">0 Items</span>
+          </div>
+          <div id="uniDrop" class="uni-drop" onclick="document.getElementById('uniFileInput').click()">
+            📂 Files yahan drag & drop karein ya click karein (.xlsx .xls .csv .txt .pdf .png .jpg) — ek saath kai files chalengi
+            <input type="file" id="uniFileInput" multiple accept=".xlsx,.xlsm,.xls,.csv,.tsv,.txt,.pdf,.png,.jpg,.jpeg,.webp,.bmp" class="hidden" onchange="uniAddFiles(this.files)" />
+          </div>
+          <div id="uniFiles" class="uni-files"></div>
+          <textarea id="uniText" rows="4" style="margin-top:10px;" placeholder="Ya seedha paste karein — ISBN, Amazon link, Title, 'Title by Author', ya Excel se 2 columns (Title⇥Author). Mixed bhi chalega, har line khud pehchani jayegi."></textarea>
+          <div class="source-box-row" style="margin-top:8px;">
+            <label>📌 Source:</label>
+            <input type="text" id="uniSource" placeholder="Blank chhodein to file ka naam use hoga" />
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:6px;">Kaunsi working chalani hai (ON/OFF):</div>
+          <div class="wk-row">
+            <button type="button" class="wk-btn on" id="wkIsbn" onclick="uniToggle(this)">ISBN Working</button>
+            <button type="button" class="wk-btn on" id="wkLink" onclick="uniToggle(this)">Link Working</button>
+            <button type="button" class="wk-btn on" id="wkTitle" onclick="uniToggle(this)">Title / Title+Author Working</button>
+            <button type="button" class="wk-btn" id="wkTop" onclick="uniToggle(this)">Top Search (Title ke Top-N)</button>
+            <label style="display:flex;align-items:center;gap:6px;margin:0 0 0 6px;font-size:12.5px;color:var(--muted);">Top-N <input type="number" id="uniTopN" value="5" min="1" max="50" style="width:70px;padding:6px 8px;" /></label>
+            <label style="display:flex;align-items:center;gap:6px;margin:0 0 0 6px;font-size:12.5px;color:var(--muted);">Link pages <input type="number" id="uniLinkPages" value="1" min="1" max="25" style="width:70px;padding:6px 8px;" /></label>
+          </div>
+          <div id="uniPreview" style="font-size:12.5px;color:var(--muted);margin-bottom:8px;">Abhi koi data nahi.</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <button type="button" class="btn btn-combo" onclick="uniRun()">⚡ Run Universal (sirf ON working)</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="uniParse()">🔍 Preview / Detect</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="uniClear()">Clear</button>
+            <label style="display:flex;align-items:center;gap:6px;margin:0 0 0 8px;font-size:12.5px;color:#fde68a;cursor:pointer;">
+              <input type="checkbox" id="turboChk" style="width:auto;" /> 🚀 Turbo (tez: kam wait, images off, ISBN direct)
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;margin:0 0 0 8px;font-size:12.5px;color:#93c5fd;cursor:pointer;" title="ISBN pehle seedhe HTTP se; block/CAPTCHA aaye to khud browser par fallback">
+              <input type="checkbox" id="httpFirstChk" style="width:auto;" /> ⚡ HTTP-first (ISBN, browser fallback)
+            </label>
+          </div>
+        </div>
         <div class="combo-bar">
           <div>
             <strong style="font-size:14px;">🚀 Combination Batch Run (All Added Data Together in 1 Click)</strong>
@@ -391,6 +438,10 @@
             </div>
           </div>
           <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+          <div id="captchaAlertBanner" class="hidden" style="margin:10px 0;padding:12px 14px;border-radius:10px;background:rgba(245,158,11,0.18);border:1px solid #f59e0b;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <span style="font-size:13px;color:#fde68a;"><b>⏸️ CAPTCHA / "I am human" detected!</b> Browser mein CAPTCHA solve karein, phir <b>OK — Resume Working</b> button dabayein. Tab tak working paused rahegi.</span>
+            <button type="button" class="btn btn-success btn-sm" onclick="confirmCaptchaResume()">✅ OK — Resume Working</button>
+          </div>
           <div style="font-size:12px;color:var(--muted);display:flex;justify-content:space-between;">
             <span>Current Item: <b id="currentItemText" style="color:var(--text);">None</b></span>
             <span>Mode: <b>Strict Single Tab</b> • Priority Bindings • Clean Price & Weight (0.xxx)</span>
@@ -483,6 +534,28 @@
               <button class="btn btn-success" onclick="runTitleAuthorWorking()">▶ Run Title+Author Extraction (<span class="lblSite">amazon.in</span>)</button>
               <button class="btn btn-danger btn-sm" onclick="clearTaColumns()">Clear Both Columns</button>
             </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>5️⃣ Title based Top Search Data Extraction (Titles / ISBNs / Links • Top-N)</h3>
+            <span id="topSearchCountBadge" class="pill">0 Inputs</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px;align-items:center;">
+            <div style="width:180px;">
+              <label style="font-size:12px;color:var(--muted);">Top Books to Open</label>
+              <input type="number" id="topSearchLimit" value="5" min="1" max="50" />
+            </div>
+            <div style="flex:1;min-width:220px;">
+              <label style="font-size:12px;color:var(--muted);">📌 Source Label (optional)</label>
+              <input type="text" id="topSearchSourceInput" placeholder="Kaam kis se mila — blank chhod sakte hain" />
+            </div>
+          </div>
+          <textarea id="topSearchTextarea" rows="4" placeholder="Paste Titles, ISBNs, or Amazon Links (1 per line — Sequence resets for each new input)..." oninput="document.getElementById('topSearchCountBadge').textContent = this.value.split(/\r?\n/).filter(s=>s.trim()).length + ' Inputs';"></textarea>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+            <button class="btn btn-success" onclick="runTopSearchWorking()">▶ Run Top Search Extraction (<span class="lblSite">amazon.in</span>)</button>
+            <button class="btn btn-danger btn-sm" onclick="document.getElementById('topSearchTextarea').value='';document.getElementById('topSearchCountBadge').textContent='0 Inputs';">Clear</button>
           </div>
         </div>
 
@@ -695,8 +768,8 @@
   const API_BASE = "http://localhost:8000";
 
   const DEFAULT_USERS = [
-    { id: "admin", passHash: "YWRtaW4xMjM=", role: "ADMIN", active: true },
-    { id: "packer1", passHash: "MTIzNDU2", role: "PACKER", active: true }
+    { id: "admin", passHash: "MTIzNDU2Nzg=", role: "ADMIN", active: true, perms: { extractor: true, top100: true, warehouse: true, admin: true } },
+    { id: "packer1", passHash: "MTIzNDU2Nzg=", role: "PACKER", active: true, perms: { extractor: false, top100: false, warehouse: true, admin: false } }
   ];
 
   let backgroundBrowserEnabled = localStorage.getItem("wh_headless_v33") === "true";
@@ -707,11 +780,6 @@
     if (sel) {
       selectedBrowser = sel.value;
       localStorage.setItem("wh_browser_v33", selectedBrowser);
-    }
-    const disp = document.getElementById("uspsBrowserDisplay");
-    if (disp) {
-      const labelMap = { edge: "Microsoft Edge", firefox: "Firefox", chromium: "Chromium" };
-      disp.value = labelMap[selectedBrowser] || selectedBrowser;
     }
   }
 
@@ -736,11 +804,11 @@
   }
 
   function getUsers() {
-    const raw = localStorage.getItem("wh_users_v33");
+    const raw = localStorage.getItem("wh_users_v34");
     return raw ? JSON.parse(raw) : DEFAULT_USERS;
   }
   function saveUsers(list) {
-    localStorage.setItem("wh_users_v33", JSON.stringify(list));
+    localStorage.setItem("wh_users_v34", JSON.stringify(list));
   }
 
   document.getElementById("loginForm").addEventListener("submit", function(e) {
@@ -753,18 +821,35 @@
       return;
     }
     document.getElementById("loginError").classList.add("hidden");
-    sessionStorage.setItem("wh_sess_v33", JSON.stringify(user));
+    sessionStorage.setItem("wh_sess_v34", JSON.stringify(user));
     bootSession();
   });
 
   function bootSession() {
-    const raw = sessionStorage.getItem("wh_sess_v33");
+    const raw = sessionStorage.getItem("wh_sess_v34");
     if (!raw) return;
     const user = JSON.parse(raw);
     document.getElementById("loginScreen").classList.add("hidden");
     document.getElementById("appShell").classList.remove("hidden");
     document.getElementById("userBadge").textContent = `${user.role} • ${user.id}`;
-    document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", user.role !== "ADMIN"));
+    const perms = user.perms || (user.role === "ADMIN"
+      ? { extractor: true, top100: true, warehouse: true, admin: true }
+      : { extractor: false, top100: false, warehouse: true, admin: false });
+    const tabMap = [
+      { id: "extractorTab", ok: !!perms.extractor },
+      { id: "top100Tab", ok: !!perms.top100 },
+      { id: "warehouseTab", ok: !!perms.warehouse },
+      { id: "adminTab", ok: !!perms.admin && user.role === "ADMIN" },
+    ];
+    const navBtns = document.querySelectorAll(".nav-tab");
+    tabMap.forEach((t, idx) => {
+      if (navBtns[idx]) navBtns[idx].classList.toggle("hidden", !t.ok);
+    });
+    const firstAllowed = tabMap.find(t => t.ok);
+    if (firstAllowed && navBtns.length) {
+      const firstIdx = tabMap.indexOf(firstAllowed);
+      switchTab(firstAllowed.id, navBtns[firstIdx]);
+    }
     const bSel = document.getElementById("browserSelect");
     if (bSel) bSel.value = selectedBrowser;
     syncBrowserChoice();
@@ -774,7 +859,7 @@ checkHelper(false);
   }
 
   function logout() {
-    sessionStorage.removeItem("wh_sess_v33");
+    sessionStorage.removeItem("wh_sess_v34");
     location.reload();
   }
 
@@ -785,21 +870,31 @@ checkHelper(false);
     document.getElementById("admUserPass").focus();
   }
 
+  function getPermChecksFromForm() {
+    return {
+      extractor: !!document.getElementById("permExtractor")?.checked,
+      top100: !!document.getElementById("permTop100")?.checked,
+      warehouse: !!document.getElementById("permWarehouse")?.checked,
+      admin: !!document.getElementById("permAdmin")?.checked,
+    };
+  }
+
   function saveAdminUser() {
     const id = document.getElementById("admUserId").value.trim();
     const pw = document.getElementById("admUserPass").value;
     const role = document.getElementById("admUserRole").value;
+    const perms = getPermChecksFromForm();
     if (!id || !pw) return alert("User ID aur Password daalein.");
     const existing = getUsers().find(u => u.id === id);
     const active = existing ? existing.active : true;
     const users = getUsers().filter(u => u.id !== id);
-    users.push({ id, passHash: btoa(pw), role, active });
+    users.push({ id, passHash: btoa(pw), role, active, perms });
     saveUsers(users);
-    const sessRaw = sessionStorage.getItem("wh_sess_v33");
+    const sessRaw = sessionStorage.getItem("wh_sess_v34");
     if (sessRaw) {
       const sess = JSON.parse(sessRaw);
       if (sess.id === id) {
-        sessionStorage.setItem("wh_sess_v33", JSON.stringify({ id, passHash: btoa(pw), role, active }));
+        sessionStorage.setItem("wh_sess_v34", JSON.stringify({ id, passHash: btoa(pw), role, active, perms }));
         document.getElementById("userBadge").textContent = `${role} • ${id}`;
       }
     }
@@ -817,17 +912,27 @@ checkHelper(false);
   function renderAdminTable() {
     const tb = document.getElementById("adminUsersBody");
     if (!tb) return;
-    tb.innerHTML = getUsers().map(u => `
+    tb.innerHTML = getUsers().map(u => {
+      const p = u.perms || (u.role === "ADMIN" ? { extractor: true, top100: true, warehouse: true, admin: true } : { extractor: false, top100: false, warehouse: true, admin: false });
+      const secList = [
+        p.extractor ? "Extractor" : "",
+        p.top100 ? "Top 1-100" : "",
+        p.warehouse ? "Stock/QC" : "",
+        p.admin ? "Admin" : "",
+      ].filter(Boolean).join(", ") || "None";
+      return `
       <tr>
         <td><b>${u.id}</b></td>
         <td>${u.role}</td>
+        <td>${secList}</td>
         <td>${u.active ? "Active" : "Disabled"}</td>
         <td style="display:flex;gap:6px;">
           <button class="btn btn-secondary btn-sm" onclick="prefillAdminEdit('${u.id}', '${u.role}')">🔑 Change Password</button>
           <button class="btn btn-secondary btn-sm" onclick="toggleUserActive('${u.id}')">${u.active ? "Disable" : "Enable"}</button>
         </td>
       </tr>
-    `).join("");
+    `;
+    }).join("");
   }
 
   async function checkHelper(manual = false) {
@@ -951,8 +1056,45 @@ checkHelper(false);
   let extractedRows = JSON.parse(localStorage.getItem("book_rows_v33") || "[]");
   let pollTimer = null;
 
+  function rowDedupKey(r) {
+    const x = sanitizeRow(r);
+    const idKey = cleanStr(x.asin || x.isbn13 || x.isbn10 || x.url || "").toLowerCase();
+    const tKey = cleanStr(x.title).toLowerCase();
+    const bKey = cleanStr(x.binding).toLowerCase();
+    return `${idKey}|${tKey}|${bKey}`;
+  }
+
+  function dedupeRows(rows) {
+    const seen = new Set();
+    const out = [];
+    for (const raw of (rows || [])) {
+      const r = sanitizeRow(raw);
+      const k = rowDedupKey(r);
+      if (!k || k === "||") continue;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(r);
+    }
+    return out;
+  }
+
+  function inferCurrencyFromMarketplace(mp, fallbackCur) {
+    const m = cleanStr(mp).toLowerCase();
+    if (m.includes("amazon.in")) return "INR";
+    if (m.includes("amazon.co.uk")) return "GBP";
+    if (m.includes("amazon.de") || m.includes("amazon.fr") || m.includes("amazon.it") || m.includes("amazon.es")) return "EUR";
+    if (m.includes("amazon.com")) return "USD";
+    return cleanStr(fallbackCur) || (selectedMarketplace === "amazon.in" ? "INR" : "USD");
+  }
+
   function sanitizeRow(r) {
-    const rawPrice = cleanStr(r.price);
+    const rawPrice = cleanStr(r.price).replace(/,/g, "");
+    const rawMrp = cleanStr(r.mrp).replace(/,/g, "");
+    const mp = cleanStr(r.marketplace) || selectedMarketplace;
+    const cur = inferCurrencyFromMarketplace(mp, r.currency);
+    const urlStr = cleanStr(r.url);
+    const asinMatch = urlStr.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})/i);
+    const asinVal = cleanStr(r.asin || (asinMatch ? asinMatch[1].toUpperCase() : "") || r.isbn10);
     return {
       isbn13: cleanStr(r.isbn13),
       isbn10: cleanStr(r.isbn10),
@@ -963,13 +1105,23 @@ checkHelper(false);
       binding: cleanBindingOnly(r.binding),
       language: cleanStr(r.language),
       sales_rank: String(r.sales_rank || "").replace(/[^0-9]/g, ""),
-      currency: cleanStr(r.currency) || (selectedMarketplace === "amazon.in" ? "INR" : "USD"),
+      currency: cur,
       price: rawPrice || extractPriceFromBindingText(r.binding),
       pages: cleanStr(r.pages),
       weight: cleanStr(r.weight),
-      marketplace: cleanStr(r.marketplace) || selectedMarketplace,
+      marketplace: mp,
       source: r.source ? cleanStr(r.source) : "",
-      url: cleanStr(r.url),
+      url: urlStr,
+      sequence_no: r.sequence_no ?? "",
+      search_source: cleanStr(r.search_source),
+      asin: asinVal,
+      collection_url: cleanStr(r.collection_url),
+      collection_count: cleanStr(r.collection_count),
+      dimensions: cleanStr(r.dimensions),
+      shipper: cleanStr(r.shipper),
+      seller: cleanStr(r.seller),
+      priority: r.priority ?? "",
+      mrp: rawMrp,
     };
   }
 
@@ -989,6 +1141,8 @@ checkHelper(false);
           headless: backgroundBrowserEnabled,
           browser: selectedBrowser,
           selected_fields: getSelectedFieldsList(),
+          turbo: !!document.getElementById("turboChk")?.checked,
+          http_first: !!document.getElementById("httpFirstChk")?.checked,
         }),
       });
       if (!resp.ok) return alert((await resp.json()).detail || "Start failed");
@@ -1001,8 +1155,10 @@ checkHelper(false);
           document.getElementById("progressPct").textContent = `${pct}% (${st.completed} / ${st.total})`;
           document.getElementById("currentItemText").textContent = st.current_item || "None";
           document.getElementById("progressText").textContent = st.status_msg || "";
+          const capBanner = document.getElementById("captchaAlertBanner");
+          if (capBanner) capBanner.classList.toggle("hidden", !st.captcha_paused);
           if (st.rows && st.rows.length) {
-            extractedRows = [...extractedRows.slice(0, baseCount), ...st.rows.map(sanitizeRow)];
+            extractedRows = dedupeRows([...extractedRows.slice(0, baseCount), ...st.rows]);
             localStorage.setItem("book_rows_v33", JSON.stringify(extractedRows));
             renderResultsTable();
           }
@@ -1014,6 +1170,93 @@ checkHelper(false);
       }, 1000);
     } catch (e) {
       alert("Connection error");
+    }
+  }
+
+
+  /* ================= UNIVERSAL INPUT ================= */
+  let uniFiles = [];
+  let uniItems = [];
+  function uniToggle(btn) { btn.classList.toggle("on"); uniRenderPreview(); }
+  function uniAddFiles(fl) {
+    uniFiles = uniFiles.concat(Array.from(fl || []));
+    document.getElementById("uniFiles").textContent = uniFiles.length ? "📎 " + uniFiles.map(f => f.name).join(" • ") : "";
+    uniParse();
+  }
+  function uniClear() {
+    uniFiles = []; uniItems = [];
+    document.getElementById("uniText").value = "";
+    document.getElementById("uniFileInput").value = "";
+    document.getElementById("uniFiles").textContent = "";
+    uniRenderPreview();
+  }
+  async function uniParse() {
+    const txt = document.getElementById("uniText").value;
+    if (!uniFiles.length && !txt.trim()) { uniItems = []; uniRenderPreview(); return false; }
+    const ok = await checkHelper(false);
+    if (!ok) { alert("Local server offline hai! start_helper.bat run karein."); return false; }
+    const fd = new FormData();
+    uniFiles.forEach(f => fd.append("files", f));
+    fd.append("text", txt);
+    fd.append("source", cleanStr(document.getElementById("uniSource").value));
+    try {
+      const resp = await fetch(`${API_BASE}/universal/parse`, { method: "POST", body: fd });
+      if (!resp.ok) { alert((await resp.json()).detail || "Parse failed"); return false; }
+      const d = await resp.json();
+      uniItems = d.items || [];
+      const errs = (d.files || []).filter(f => f.error).map(f => `${f.file}: ${f.error}`);
+      if (errs.length) alert(errs.join("\n"));
+      uniRenderPreview();
+      return true;
+    } catch (e) { alert("Parse error: " + e); return false; }
+  }
+  function uniOn(id) { return document.getElementById(id).classList.contains("on"); }
+  function uniBuildItems() {
+    const topN = Math.max(1, Math.min(50, parseInt(document.getElementById("uniTopN").value || "5", 10)));
+    const pages = Math.max(1, Math.min(25, parseInt(document.getElementById("uniLinkPages").value || "1", 10)));
+    const out = [];
+    for (const it of uniItems) {
+      if (it.kind === "isbn" && uniOn("wkIsbn")) out.push({ mode: "isbn", query: it.query, source: it.source });
+      else if (it.kind === "link" && uniOn("wkLink")) out.push({ mode: "link", query: it.query, source: it.source, max_pages: pages });
+      else if (it.kind === "title") {
+        if (uniOn("wkTop")) out.push({ mode: "top_search", query: it.query, source: it.source, top_n: topN });
+        else if (uniOn("wkTitle")) out.push({ mode: "title_author", query: it.query, source: it.source });
+      }
+    }
+    return out;
+  }
+  function uniRenderPreview() {
+    const c = { isbn: 0, link: 0, title: 0 };
+    uniItems.forEach(i => { c[i.kind] = (c[i.kind] || 0) + 1; });
+    const run = uniBuildItems();
+    document.getElementById("uniCountBadge").textContent = `${uniItems.length} Items`;
+    document.getElementById("uniPreview").innerHTML = uniItems.length
+      ? `Detect hua: <b>${c.isbn}</b> ISBN • <b>${c.link}</b> Link • <b>${c.title}</b> Title/Author &nbsp;→&nbsp; ON working ke hisaab se <b style="color:#34d399;">${run.length}</b> item chalenge`
+      : "Abhi koi data nahi.";
+  }
+  async function uniRun() {
+    if (!(await uniParse())) return;
+    const items = uniBuildItems();
+    if (!items.length) return alert("Koi item nahi bacha — data check karein ya koi working ON karein.");
+    triggerBackendExtract("combined", items, parseInt(document.getElementById("uniLinkPages").value || "1", 10) || 1);
+  }
+  (function () {
+    const dz = document.getElementById("uniDrop");
+    if (!dz) return;
+    ["dragenter", "dragover"].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove("over"); }));
+    dz.addEventListener("drop", ev => uniAddFiles(ev.dataTransfer.files));
+    document.getElementById("uniText").addEventListener("change", uniParse);
+  })();
+
+  async function confirmCaptchaResume() {
+    try {
+      await fetch(`${API_BASE}/extract/resume-captcha`, { method: "POST" });
+      const capBanner = document.getElementById("captchaAlertBanner");
+      if (capBanner) capBanner.classList.add("hidden");
+      document.getElementById("progressText").textContent = "✅ OK confirmed — resuming working...";
+    } catch (e) {
+      alert("Server connection error while resuming.");
     }
   }
 
@@ -1037,6 +1280,18 @@ checkHelper(false);
     const pairs = getAlignedTitleAuthorPairs();
     if (!pairs.length) return alert("Title column mein book titles paste karein.");
     triggerBackendExtract("title_author", pairs.map(x => ({ mode: "title_author", query: `${x.title} ${x.author}`.trim(), source: src })), 1);
+  }
+
+  function runTopSearchWorking() {
+    const src = cleanStr(document.getElementById("topSearchSourceInput").value);
+    const topN = Math.max(1, Math.min(50, parseInt(document.getElementById("topSearchLimit").value || "5", 10)));
+    const lines = document.getElementById("topSearchTextarea").value.split(/\r?\n/).map(cleanStr).filter(Boolean);
+    if (!lines.length) return alert("Titles, ISBNs, ya Amazon Links paste karein.");
+    triggerBackendExtract(
+      "top_search",
+      lines.map(q => ({ mode: "top_search", query: q, source: src, top_n: topN })),
+      1
+    );
   }
 
   function runCombinedExtraction() {
@@ -1088,6 +1343,9 @@ checkHelper(false);
   }
 
   let COLUMNS_CONFIG = [
+    { key: "priority", label: "Priority", enabled: true },
+    { key: "sequence_no", label: "sequence No", enabled: true },
+    { key: "search_source", label: "search Source", enabled: true },
     { key: "isbn13", label: "ISBN-13", enabled: true },
     { key: "isbn10", label: "ISBN-10 / ASIN", enabled: true },
     { key: "title", label: "Title", enabled: true },
@@ -1104,15 +1362,34 @@ checkHelper(false);
     { key: "marketplace", label: "Site", enabled: true },
     { key: "source", label: "Source", enabled: true },
     { key: "url", label: "Product URL", enabled: true },
+    { key: "asin", label: "ASIN", enabled: true },
+    { key: "collection_url", label: "Collection URL", enabled: true },
+    { key: "collection_count", label: "Collection Count", enabled: true },
+    { key: "dimensions", label: "Dimensions", enabled: true },
+    { key: "shipper", label: "Shipper", enabled: true },
+    { key: "seller", label: "Seller", enabled: true },
+    { key: "mrp", label: "MRP", enabled: true },
   ];
   let pendingExportFormat = null;
 
   function renderResultsTable() {
     const activeCols = COLUMNS_CONFIG.filter(c => c.enabled);
     document.getElementById("resultsHead").innerHTML = activeCols.map(c => `<th>${c.label}</th>`).join("");
+    extractedRows = dedupeRows(extractedRows);
     document.getElementById("resultsBody").innerHTML = extractedRows.map(raw => {
       const r = sanitizeRow(raw);
-      return `<tr>${activeCols.map(c => `<td>${r[c.key] ?? ""}</td>`).join("")}</tr>`;
+      return `<tr>${activeCols.map(c => {
+        const val = r[c.key] ?? "";
+        if (c.key === "collection_count" && val && r.collection_url && /^https?:\/\//i.test(r.collection_url)) {
+          const safeHref = r.collection_url.replace(/"/g, "&quot;");
+          return `<td><a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;text-decoration:underline;">${val}</a></td>`;
+        }
+        if ((c.key === "url" || c.key === "collection_url") && val && /^https?:\/\//i.test(val)) {
+          const safeHref = val.replace(/"/g, "&quot;");
+          return `<td><a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;text-decoration:underline;">Open Link</a></td>`;
+        }
+        return `<td>${val}</td>`;
+      }).join("")}</tr>`;
     }).join("");
     document.getElementById("rowCountBadge").textContent = `Extracted Rows: ${extractedRows.length}`;
   }
@@ -1177,6 +1454,18 @@ checkHelper(false);
       a.download = `books_${selectedMarketplace}_${new Date().toISOString().slice(0,10)}.csv`;
       a.click();
     } else {
+      // Attach real clickable Excel hyperlinks for url, collection_url, and collection_count
+      extractedRows.forEach((raw, rIdx) => {
+        const r = sanitizeRow(raw);
+        activeCols.forEach((c, cIdx) => {
+          const addr = XLSX.utils.encode_cell({ r: rIdx + 1, c: cIdx });
+          if ((c.key === "url" || c.key === "collection_url") && r[c.key] && /^https?:\/\//i.test(r[c.key])) {
+            ws[addr] = { t: "s", v: r[c.key], l: { Target: r[c.key], Tooltip: r[c.key] } };
+          } else if (c.key === "collection_count" && r.collection_count && r.collection_url && /^https?:\/\//i.test(r.collection_url)) {
+            ws[addr] = { t: "s", v: r.collection_count, l: { Target: r.collection_url, Tooltip: r.collection_url } };
+          }
+        });
+      });
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Extracted_Books");
       XLSX.writeFile(wb, `books_${selectedMarketplace}_${new Date().toISOString().slice(0,10)}.xlsx`);
@@ -1187,7 +1476,7 @@ checkHelper(false);
     try {
       const d = await (await fetch(`${API_BASE}/checkpoint`)).json();
       if (d.rows && d.rows.length) {
-        extractedRows = d.rows.map(sanitizeRow);
+        extractedRows = dedupeRows(d.rows);
         localStorage.setItem("book_rows_v33", JSON.stringify(extractedRows));
         renderResultsTable();
       }
