@@ -1,5 +1,0 @@
-2026/12/18-05:26:33.014 3b9c Creating DB C:\Users\Sachin\Downloads\warehouse_ops_github_project_v33\bot_profile_v33_edge_extractor\Default\EdgeCoupons/coupons_data.db since it was missing.
-2026/12/18-05:26:33.149 3b9c Reusing MANIFEST C:\Users\Sachin\Downloads\warehouse_ops_github_project_v33\bot_profile_v33_edge_extractor\Default\EdgeCoupons/coupons_data.db/MANIFEST-000001
-2026/12/18-05:26:34.151 1738 Level-0 table #5: started
-2026/12/18-05:26:34.251 1738 Level-0 table #5: 683284 bytes OK
-2026/12/18-05:26:34.288 1738 Delete type=0 #3

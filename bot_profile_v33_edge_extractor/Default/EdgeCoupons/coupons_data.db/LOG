@@ -1,6 +1,0 @@
-2026/12/18-05:27:13.985 2c54 Reusing MANIFEST C:\Users\Sachin\Downloads\warehouse_ops_github_project_v33\bot_profile_v33_edge_extractor\Default\EdgeCoupons/coupons_data.db/MANIFEST-000001
-2026/12/18-05:27:13.992 2c54 Recovering log #4
-2026/12/18-05:27:13.993 2c54 Reusing old log C:\Users\Sachin\Downloads\warehouse_ops_github_project_v33\bot_profile_v33_edge_extractor\Default\EdgeCoupons/coupons_data.db/000004.log 
-2026/12/18-05:27:14.540 a70 Level-0 table #8: started
-2026/12/18-05:27:14.662 a70 Level-0 table #8: 683527 bytes OK
-2026/12/18-05:27:14.715 a70 Delete type=0 #4
