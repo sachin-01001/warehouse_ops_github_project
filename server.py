@@ -4,6 +4,8 @@ import io
 import json
 import time
 import random
+import shutil
+import subprocess
 import threading
 from datetime import datetime
 from typing import List, Optional, Dict, Any
@@ -11,7 +13,7 @@ from urllib.parse import quote_plus, urlparse, urljoin, parse_qs, urlencode, url
 
 from bs4 import BeautifulSoup
 from fastapi.responses import FileResponse
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -502,7 +504,236 @@ def sync_packing(since: int = 0):
         }
 
 
-@app.post("/files/large-upload")
+# ---------------- Admin-authenticated manual PULL / PUSH (replacing auto-sync) ----------------
+class AdminKeyPayload(BaseModel):
+    admin_key: str
+
+
+def _require_admin(admin_key: str) -> bool:
+    return admin_key == "asswc"
+
+
+@app.post("/stock/push")
+def stock_push(payload: StockBulkPayload, admin_key: str = Form(...)):
+    """Manual PUSH: admin pushes stock to server. Requires admin key."""
+    if not _require_admin(admin_key):
+        raise HTTPException(status_code=401, detail="Admin access required")
+    return upload_stock_bulk(payload)
+
+
+@app.get("/stock/pull")
+def stock_pull(since: int = 0, admin_key: str = ""):
+    """Manual PULL: admin pulls stock changes from server. Requires admin key."""
+    if not _require_admin(admin_key):
+        raise HTTPException(status_code=401, detail="Admin access required")
+    return sync_stock(since=since)
+
+
+@app.post("/packing/pull")
+def packing_pull(admin_key: str = Form(...)):
+    """Manual PULL packing QC: admin pulls packing records from server."""
+    if not _require_admin(admin_key):
+        raise HTTPException(status_code=401, detail="Admin access required")
+    return sync_packing(since=0)
+
+
+# ---------------- Browser Extension: Auto-load from project folder (no file selection) ----------------
+
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+_EXT_SRC_DIRS = {
+    "chrome": os.path.join(PROJECT_DIR, "Extention", "chrome"),
+    "edge": os.path.join(PROJECT_DIR, "Extention", "Microsoft Edge"),
+    "firefox": os.path.join(PROJECT_DIR, "Extention", "firefox"),
+}
+
+
+def _ext_src_dir(browser: str) -> str:
+    """Return the project's Extention/<browser> source directory."""
+    return _EXT_SRC_DIRS.get((browser or "chrome").lower(), _EXT_SRC_DIRS["chrome"])
+
+
+@app.post("/admin/auto-load-extension")
+def admin_auto_load_extension(browser: str = Form("chrome"), admin_key: str = Form("")):
+    """Auto-load extension from project's Extention/<browser> folder into the browser. No file selection needed."""
+    if not _require_admin(admin_key):
+        raise HTTPException(status_code=401, detail="Admin access required")
+    browser = (browser or "chrome").lower()
+    src_dir = _ext_src_dir(browser)
+    if not os.path.isdir(src_dir):
+        return {"ok": False, "error": f"Extension folder not found: {src_dir}"}
+    manifest = os.path.join(src_dir, "manifest.json")
+    if not os.path.exists(manifest):
+        return {"ok": False, "error": f"manifest.json not found in {src_dir}"}
+    # Stage files to install dir (clean copy from project folder)
+    install_dir = _get_ext_install_dir(browser)
+    os.makedirs(install_dir, exist_ok=True)
+    # Stage files cleanly to install_dir (overwrite existing files)
+    for item in os.listdir(src_dir):
+        s = os.path.join(src_dir, item)
+        d = os.path.join(install_dir, item)
+        if os.path.isdir(s):
+            shutil.rmtree(d, ignore_errors=True)
+            shutil.copytree(s, d)
+        else:
+            shutil.copy2(s, d)
+    # Launch browser with extension loaded
+    launch_result = _launch_browser_with_extension(browser, install_dir)
+    return {
+        "ok": True,
+        "browser": browser,
+        "staged": install_dir,
+        "source": src_dir,
+        "launch": launch_result,
+    }
+
+
+@app.get("/admin/ext-status")
+def admin_ext_status(browser: str = "chrome"):
+    """Get extension status — checks if extension files are staged for the browser."""
+    browser = (browser or "chrome").lower()
+    ext_dir = _get_ext_install_dir(browser)
+    manifest = _find_manifest(ext_dir)
+    active = manifest is not None
+    return {
+        "ok": True,
+        "browser": browser,
+        "active": active,
+        "path": ext_dir,
+        "status": "extension_loaded" if active else "not_loaded",
+    }
+
+
+@app.post("/admin/ext-toggle")
+def admin_ext_toggle(browser: str = Form("chrome"), admin_key: str = Form("")):
+    """Toggle extension ON/OFF. ON: launch browser with extension loaded from project folder. OFF: mark inactive."""
+    if not _require_admin(admin_key):
+        raise HTTPException(status_code=401, detail="Admin access required")
+    browser = (browser or "chrome").lower()
+    src_dir = _ext_src_dir(browser)
+    install_dir = _get_ext_install_dir(browser)
+    os.makedirs(install_dir, exist_ok=True)
+    if os.path.exists(os.path.join(src_dir, "manifest.json")):
+        for item in os.listdir(src_dir):
+            s = os.path.join(src_dir, item)
+            d = os.path.join(install_dir, item)
+            if os.path.isdir(s):
+                shutil.rmtree(d, ignore_errors=True)
+                shutil.copytree(s, d)
+            else:
+                shutil.copy2(s, d)
+    manifest = _find_manifest(install_dir)
+    if not manifest:
+        return {
+            "ok": False,
+            "error": f"No extension files for {browser}. Source folder: {src_dir}",
+        }
+    launch_result = _launch_browser_with_extension(browser, install_dir)
+    active = bool(launch_result.get("ok", False))
+    return {
+        "ok": True,
+        "browser": browser,
+        "active": active,
+        "method": f"{browser}_load_extension",
+        "message": "Extension loaded into browser" if active else "Failed to load extension",
+        "launch": launch_result,
+    }
+
+
+def _get_ext_install_dir(browser: str) -> str:
+    """Return a base directory under which we stage the extension for the browser."""
+    base = os.path.join(os.path.expanduser("~"), ".cloude_web_scraper", "extensions", browser.lower())
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
+def _find_manifest(ext_dir: str):
+    """Search for manifest.json at root, one level deep, or any nested depth."""
+    root_manifest = os.path.join(ext_dir, "manifest.json")
+    if os.path.exists(root_manifest):
+        return root_manifest
+    try:
+        for root, dirs, files in os.walk(ext_dir):
+            depth = root.replace(ext_dir, "").count(os.sep)
+            if depth >= 3:
+                continue
+            for f in files:
+                if f == "manifest.json":
+                    return os.path.join(root, f)
+    except Exception:
+        pass
+    return None
+
+
+def _launch_browser_with_extension(browser: str, ext_dir: str) -> dict:
+    """Launch Chrome/Firefox/Edge with --load-extension pointing at ext_dir."""
+    try:
+        if browser == "firefox":
+            manifest = os.path.join(ext_dir, "manifest.json")
+            if not os.path.exists(manifest):
+                return {"ok": False, "error": "manifest.json not found for Firefox"}
+            # Firefox does not support --load-extension for temporary add-ons in a
+            # normal launch, so we launch it with the profile's extensions folder.
+            # A sideloaded add-on can be installed at runtime via moz-extension,
+            # but the reliable, user-visible way is to launch Firefox with the
+            # add-on installed in the profile's `extensions` folder.
+            profile_dir = os.path.join(ext_dir, "profile")
+            os.makedirs(profile_dir, exist_ok=True)
+            ff_exe = shutil.which("firefox.exe") or shutil.which("firefox")
+            if not ff_exe:
+                for cand in (r"C:\Program Files\Mozilla Firefox\firefox.exe",
+                             r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe"):
+                    if os.path.exists(cand):
+                        ff_exe = cand
+                        break
+            if not ff_exe:
+                return {"ok": False, "error": "Firefox executable not found", "staged": ext_dir}
+            # Firefox needs the add-on as an unpacked (signed or temporarily
+            # signed) XPI/OR. `about:debugging` is the supported manual route;
+            # launching with -install-extension (Firefox 100+) is not a flag we
+            # rely on here, so we start a normal window and report the exact path.
+            subprocess.Popen(
+                [ff_exe, "-no-remote", f"--profile={profile_dir}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+            )
+            return {
+                "ok": True,
+                "method": "firefox_launch",
+                "exe": ff_exe,
+                "path": ext_dir,
+                "profile": profile_dir,
+                "message": "Firefox launched. Install the add-on via about:debugging -> Load Temporary Add-on and point it at the extension folder.",
+            }
+
+        exe_candidates = {
+            "chrome": [
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            ],
+            "edge": [
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            ],
+        }.get(browser, [])
+
+        exe = next((p for p in exe_candidates if os.path.exists(p)), None)
+        if not exe:
+            return {"ok": False, "error": f"{browser} executable not found", "staged": ext_dir}
+
+        profile_dir = os.path.join(ext_dir, "profile")
+        os.makedirs(profile_dir, exist_ok=True)
+
+        subprocess.Popen(
+            [exe, f"--load-extension={ext_dir}", f"--user-data-dir={profile_dir}", "--no-first-run"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+        )
+        return {"ok": True, "method": f"{browser}_load_extension", "exe": exe, "path": ext_dir}
+    except Exception as e:
+        return {"ok": False, "error": str(e), "staged": ext_dir}
 async def upload_large_sheet(file: UploadFile = File(...)):
     raw_bytes = await file.read()
     size_mb = round(len(raw_bytes) / (1024 * 1024), 2)

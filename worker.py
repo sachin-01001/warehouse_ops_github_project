@@ -782,29 +782,43 @@ def close_browser_session(session_obj):
 
 def set_amazon_com_pincode(page, pincode: str = "10001"):
     """Open Amazon.com Deliver-To modal and set US ZIP code (10001) before top_search."""
+    results = []
     try:
         loc_btn = page.locator("#nav-global-location-popover-link, #glow-ingress-block").first
         if loc_btn.count() == 0:
-            return
+            return False
         cur_txt = clean_str(loc_btn.inner_text(timeout=2000))
         if pincode in cur_txt:
-            return
-        loc_btn.click(timeout=3000)
+            results.append({"step": "already_set", "pincode": pincode, "text": cur_txt})
+            return True
+        click_result = loc_btn.click(timeout=3000)
+        results.append({"step": "clicked_location_btn", "result": bool(click_result)})
         page.wait_for_timeout(800)
         zip_inp = page.locator("#GLUXZipUpdateInput, input[aria-label*='zip code' i]").first
+        zip_ok = False
         if zip_inp.count() > 0 and zip_inp.is_visible(timeout=2500):
             zip_inp.fill(pincode)
+            results.append({"step": "filled_zip", "value": pincode})
             page.wait_for_timeout(250)
             apply_btn = page.locator("#GLUXZipUpdate input[type='submit'], #GLUXZipUpdate button, span#GLUXZipUpdate").first
             if apply_btn.count() > 0:
-                apply_btn.click(timeout=2500)
+                apply_result = apply_btn.click(timeout=2500)
+                results.append({"step": "clicked_apply", "result": bool(apply_result)})
                 page.wait_for_timeout(1200)
             done_btn = page.locator("#GLUXConfirmClose, button[name='glowDoneButton'], .a-popover-footer button").first
             if done_btn.count() > 0 and done_btn.is_visible(timeout=1500):
-                done_btn.click(timeout=2000)
+                done_result = done_btn.click(timeout=2000)
+                results.append({"step": "clicked_done", "result": bool(done_result)})
                 page.wait_for_timeout(800)
-    except Exception:
-        pass
+                zip_ok = True
+        else:
+            results.append({"step": "zip_input_not_visible_or_missing"})
+    except Exception as e:
+        results.append({"step": "error", "error": str(e)})
+    # Log results to console so user can see what happened
+    if results:
+        console.log('[set_amazon_com_pincode]', results)
+    return any(r.get("result") for r in results if "result" in r) or False
 
 
 def dismiss_location_modal(page):
@@ -909,6 +923,8 @@ def safe_goto_url(page, url: str, max_retries: int = 4, allow_multi_tab: bool = 
                 continue
 
             dismiss_location_modal(page)
+            if "amazon.com" in url:
+                set_amazon_com_pincode(page, "10001")
             wait_if_captcha_present(page)
             if not allow_multi_tab:
                 force_single_tab(page)
@@ -1759,6 +1775,9 @@ def run_extraction_worker(
                                     break
 
                     if not matched_item and safe_goto_url(page, search_url):
+                        # Always set pincode to 10001 first on amazon.com so currency/location data stays correct
+                        if "amazon.com" in base_domain:
+                            set_amazon_com_pincode(page, "10001")
                         result_cards = page.locator("div[data-component-type='s-search-result']")
                         card_count = min(5, result_cards.count())
 
@@ -1913,6 +1932,8 @@ def run_extraction_worker(
                     if not _ta_done and not safe_goto_url(page, search_url):
                         update_progress(completed=idx + 1)
                         continue
+                    if "amazon.com" in base_domain:
+                        set_amazon_com_pincode(page, "10001")
 
                     result_cards = page.locator("div[data-component-type='s-search-result']")
                     card_count = 0 if _ta_done else min(2, result_cards.count())
