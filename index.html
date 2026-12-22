@@ -152,7 +152,7 @@
       border-bottom: 1px solid var(--border);
     }
     .card-header h3 { margin: 0; font-size: 15.5px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 18px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 18px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 
     .excel-2col {
@@ -336,13 +336,10 @@
   </div>
 
   <div id="appShell" class="hidden">
-    <header>
+    <header style="flex-wrap:wrap;">
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
         <strong style="font-size:15px;">📚 Universal Book Extractor & Warehouse Ops v33 (Single Tab)</strong>
         <span id="helperBadge" class="pill pill-warn">Checking Local Server (localhost:8000)...</span>
-        <span id="serverPowerPill" class="pill pill-warn" title="Server power status">⚡ Server: Checking…</span>
-        <button class="btn btn-danger btn-sm" id="serverOffBtn" onclick="serverPower('off')" title="Local server ko band karein (safety)">⏹ Server OFF</button>
-        <button class="btn btn-success btn-sm" id="serverOnBtn" onclick="serverPower('on')" disabled title="Browser se server start nahi ho sakta — start_helper.bat use karein">▶ Server ON</button>
         <button class="btn btn-secondary btn-sm" onclick="checkHelper(true)">🔄 Refresh Server</button>
         <select id="browserSelect" onchange="syncBrowserChoice()" style="width:auto;padding:5px 10px;font-size:12px;">
           <option value="edge">Browser: Microsoft Edge</option>
@@ -355,16 +352,24 @@
       <div style="display:flex;align-items:center;gap:10px;">
         <span id="cloudPill" class="pill hidden" title="Cloud sync status">☁ —</span>
         <span id="userBadge" class="pill">User: -</span>
+        <button type="button" class="nav-tab admin-only" id="adminIcon" title="Admin Panel" aria-label="Admin Panel" onclick="switchTab('adminTab', this)">⚙️</button>
         <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+      </div>
+      <div id="jobBar" style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+        <select id="hdrMarket" onchange="selectMarketplace(this.value)" style="width:auto;"><option>amazon.in</option><option>amazon.com</option></select>
+              <button type="button" id="stopJobBtn" class="btn btn-danger btn-sm hidden" onclick="stopMyJob()">⏹ Stop my job</button>
+              <button type="button" class="btn btn-sm" onclick="jobAction('pause')">⏸ Pause</button>
+              <button type="button" class="btn btn-sm" onclick="jobAction('resume')">▶ Resume</button>
+              <button type="button" class="btn btn-sm" onclick="restartJob()">🔁 Restart</button>
+              <button type="button" class="btn btn-sm" onclick="refreshRestartJob()">🔄 Hard Refresh</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="serverOff()">⏻ Server OFF</button>
       </div>
     </header>
 
     <div class="nav-bar">
       <button class="nav-tab active" onclick="switchTab('extractorTab', this)">📚 Book Extractor (ISBN / Link / PDF / Title+Author)</button>
-      <button class="nav-tab" onclick="switchTab('top100Tab', this)">🏆 Amazon Top 1-100 Sales Rank</button>
-      <button class="nav-tab" onclick="switchTab('stockTab', this)">📊 Stock Master & ISBN Check</button>
-      <button class="nav-tab" onclick="switchTab('qcTab', this)">✅ Packing Box QC & Scan</button>
-      <button class="nav-tab admin-only" onclick="switchTab('adminTab', this)">⚙️ Admin Control & User Access</button>
+      <button class="nav-tab" onclick="switchTab('warehouseTab', this)">🏭 Stock Master & Packing QC</button>
+      <button class="nav-tab" onclick="switchTab('labelTab', this)">🏷️ Label Change</button>
     </div>
 
     <div class="container">
@@ -432,10 +437,7 @@
             <label style="display:flex;align-items:center;gap:6px;margin:0 0 0 8px;font-size:12.5px;color:#93c5fd;cursor:pointer;" title="ISBN pehle seedhe HTTP se; block/CAPTCHA aaye to khud browser par fallback">
               <input type="checkbox" id="httpFirstChk" style="width:auto;" /> ⚡ HTTP-first (ISBN, browser fallback)
             </label>
-            <label style="display:flex;align-items:center;gap:6px;margin:0 0 0 8px;font-size:12.5px;color:#c4b5fd;cursor:pointer;" title="Proxy rotation: har item ke baad proxy badle taaki CAPTCHA/block kam ho">
-              <input type="checkbox" id="proxyRotateChk" style="width:auto;" /> 🔁 Proxy rotate
-            </label>
-            <input type="text" id="proxyListInput" placeholder="host:port or user:pass@host:port (comma separated)" style="width:230px;padding:6px 8px;font-size:12px;" />
+            <label>🇺🇸 US ZIP <input id="usZip" inputmode="numeric" maxlength="5" placeholder="10001" style="width:90px;" /></label>
           </div>
         </div>
         <div class="combo-bar">
@@ -456,12 +458,14 @@
             </div>
             <div style="display:flex;gap:8px;align-items:center;">
               <span id="progressPct" class="pill">0% (0 / 0)</span>
+              <span id="proxyPill" class="pill hidden">Proxy: —</span>
               <span id="rowCountBadge" class="pill pill-ok">Extracted Rows: 0</span>
             </div>
           </div>
           <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
-          <div id="captchaAlertBanner" class="hidden" style="margin:10px 0;padding:12px 14px;border-radius:10px;background:rgba(245,158,11,0.18);border:1px solid #f59e0b;display:flex;align-items:center;justify-content:center;gap:10px;">
-            <span style="font-size:13px;color:#fde68a;"><b>⏸️ CAPTCHA / "I am human" detected!</b> Browser mein CAPTCHA manually solve karein (tick karein). Working apne-aap resume ho jayegi — OK button ki zaroorat nahi.</span>
+          <div id="captchaAlertBanner" class="hidden" style="margin:10px 0;padding:12px 14px;border-radius:10px;background:rgba(245,158,11,0.18);border:1px solid #f59e0b;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <span style="font-size:13px;color:#fde68a;"><b>⏸️ CAPTCHA / "I am human" detected!</b> Browser mein CAPTCHA solve karein, phir <b>OK — Resume Working</b> button dabayein. Tab tak working paused rahegi.</span>
+            <button type="button" class="btn btn-success btn-sm" onclick="confirmCaptchaResume()">✅ OK — Resume Working</button>
           </div>
           <div style="font-size:12px;color:var(--muted);display:flex;justify-content:space-between;">
             <span>Current Item: <b id="currentItemText" style="color:var(--text);">None</b></span>
@@ -569,6 +573,7 @@
           </div>
         </div>
 
+        <div class="grid-2" style="align-items:start;">
         <div class="card">
           <div class="card-header">
             <h3>5️⃣ Title based Top Search Data Extraction (Titles / ISBNs / Links • Top-N)</h3>
@@ -591,10 +596,42 @@
           </div>
         </div>
 
+        <details class="card" id="matrixCard" open>
+          <summary>Task List / Parallel Matrix (optional)</summary>
+          <div id="mxRows">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;" class="mxRow">
+              <select class="mxMode"><option value="isbn">ISBN</option><option value="title_author">Title+Author</option><option value="link">Link</option><option value="pdf">PDF</option><option value="top_search">Top-N (5)</option></select>
+              <select class="mxBrowser"><option value="edge">Edge</option><option value="chromium">Chrome/Chromium</option><option value="firefox">Firefox</option></select>
+              <select class="mxMarket"><option>amazon.in</option><option>amazon.com</option></select>
+              <input type="file" class="mxFile" accept=".pdf" style="max-width:220px;" />
+              <textarea class="mxInput" rows="2" placeholder="Har line me ek" style="flex:1;min-width:180px;"></textarea>
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="addTaskRow()">＋ Task</button>
+          <button type="button" class="btn btn-sm" onclick="startMatrix()">▶ Start Parallel</button>
+          <div id="mxStatus"></div>
+        </details>
+
+        <div class="card" id="top100Card">
+          <div class="card-header">
+            <h3>6️⃣ 🏆 Amazon Top 1–100 Sales Rank (Hardcover & Paperback)</h3>
+            <span id="top100StatusPill" class="pill pill-warn">Status: Idle</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--muted);margin-top:0;">
+            Ek click me <b>amazon.in</b> aur <b>amazon.com</b> ke Top 1–100 books (sirf <b>Hardcover</b> & <b>Paperback</b>) — Excel me <b>2 alag sheets</b>.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <button class="btn btn-success" onclick="runTop100Books()">▶ Run Top 1-100 (.in + .com)</button>
+            <button class="btn btn-secondary" onclick="exportTop100Excel()">📥 Export 2-Sheet Excel (.xlsx)</button>
+          </div>
+        </div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <h3>📊 Extracted Records & Export (Column Arrangement First)</h3>
             <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <select id="wsFilter" onchange="renderResultsTable()" style="width:auto;"><option value="">All working sources</option></select>
               <button class="btn btn-secondary btn-sm" onclick="openColumnModal()">🗂 Arrange Columns</button>
               <button class="btn btn-success btn-sm" onclick="openColumnModalAndExport('xlsx')">📥 Export Excel (.xlsx)</button>
               <button class="btn btn-secondary btn-sm" onclick="openColumnModalAndExport('csv')">📥 Export CSV</button>
@@ -611,119 +648,56 @@
         </div>
       </div>
 
-      <!-- TAB 3: AMAZON TOP 1-100 SALES RANK BOOKS -->
-      <div id="top100Tab" class="tab-panel hidden">
-        <div class="card">
-          <div class="card-header">
-            <h3>🏆 Amazon Top 1–100 Sales Rank Books (Hardcover & Paperback Only)</h3>
-            <span id="top100StatusPill" class="pill pill-warn">Status: Idle</span>
-          </div>
-          <p style="font-size:12.5px;color:var(--muted);margin-top:0;">
-            Ek click mein <b>amazon.in</b> aur <b>amazon.com</b> ke Top 1–100 books (sirf <b>Hardcover</b> & <b>Paperback</b>) extract honge aur Excel mein <b>2 alag sheets</b> banengi.
-          </p>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;">
-            <button class="btn btn-success" onclick="runTop100Books()">▶ Run Top 1-100 (.in + .com)</button>
-            <button class="btn btn-secondary" onclick="exportTop100Excel()">📥 Export 2-Sheet Excel (.xlsx)</button>
-          </div>
-        </div>
-      </div>
+      <!-- TAB 4: STOCK MASTER & PACKING BOX QC -->
+      <div id="labelTab" class="tab-panel hidden"><div class="card">
+        <h3>🏷️ Label Change QC</h3>
+        <div>Packing Sheet wahi use hoti hai jo Packing QC tab me upload ki hai.</div>
+        <div style="display:flex;gap:8px;margin:8px 0;"><input id="lcSeries" placeholder="Box Series" onkeydown="if(event.key==='Enter')labelOpen()" /><button class="btn btn-primary btn-sm" onclick="labelOpen()">Open Box</button><button class="btn btn-sm" onclick="toggleBoxCamera()">📷 Scan Cam</button></div>
+        <div id="lcCam"></div><div id="lcCard"></div>
+        <input id="lcScan" placeholder="Label scan / type + Enter" onkeydown="if(event.key==='Enter')labelScan(this.value)" />
+        <div id="lcScans"></div>
+        <label><input type="checkbox" id="lcT" style="width:auto"> Title</label> <label><input type="checkbox" id="lcW" style="width:auto"> Weight</label> <label><input type="checkbox" id="lcD" style="width:auto"> No damage</label>
+        <input id="lcRemark" placeholder="Remark" /><button class="btn btn-success btn-sm" onclick="labelOk()">OK (Add Box)</button>
+        <div id="lcMsg"></div>
+        <button class="btn btn-sm" onclick="xlsxOut(L.done,'label_change','csv')">Export CSV</button> <button class="btn btn-sm" onclick="xlsxOut(L.done,'label_change','xlsx')">Export XLSX</button>
+        <div class="table-wrap"><table><thead><tr><th>Box</th><th>Old</th><th>Label Change</th><th>Scanned</th><th>Match</th><th>Status</th><th>Remark</th><th></th></tr></thead><tbody id="lcBody"></tbody></table></div>
+      </div></div>
 
-      <!-- TAB 4: STOCK MASTER & ISBN CHECK -->
-      <div id="stockTab" class="tab-panel hidden">
+      <div id="warehouseTab" class="tab-panel hidden">
         <div class="card" style="margin-bottom:14px;">
           <div class="card-header" style="flex-wrap:wrap;gap:8px;">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3>📊 Stock Master (90k+) & ISBN Stock Check</h3>
+              <h3>📦 Stock Master (90k+) & Packing Box QC</h3>
               <span id="stockCountBadge" class="pill">0 Stock ISBNs</span>
-              <span id="isbnChkBadge" class="pill">0 Checked ISBNs</span>
+              <span id="packingSheetBadge" class="pill">0 Packing Rows</span>
+              <span id="syncPill" class="pill pill-ok">Sync: 5s Active</span>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-secondary btn-sm" onclick="syncWarehouseNow()">🔄 Sync Now</button>
-              <button class="btn btn-success btn-sm" onclick="exportIsbnCheckCsv()">📥 Export ISBN Check</button>
+              <button class="btn btn-success btn-sm" onclick="exportCheckedBoxesCsv()">📥 Export Checked Boxes</button>
               <button class="btn btn-primary btn-sm" onclick="uploadFinalStockMaster()">⬆️ Final Stock Upload</button>
-              <button class="btn btn-danger btn-sm" onclick="clearIsbnCheck()">Clear Checked List</button>
             </div>
           </div>
-          <div id="stockFileStatus" style="font-size:12.5px;color:var(--muted);">Upload Stock Master (.xlsx/.csv/.tsv/.txt — ISBN, Location, Restriction, Title, Author, Publisher, WH02, WH03, Total Stock).</div>
+          <div id="fileUploadStatus" style="font-size:12.5px;color:var(--muted);">Upload Stock Master (90k+ ISBNs) and Packing Sheet before starting Box Series QC.</div>
         </div>
 
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h3>1. Stock Master Upload</h3>
+              <h3>1. Large File Upload (Stock Master & Packing Sheet)</h3>
               <span class="pill">90k+ Ready</span>
             </div>
             <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">Stock Master File (.xlsx / .xls / .csv / .tsv / .txt — ISBN, Location, Restriction, Title, Author, Publisher, WH02 Stock, WH03 Stock, WH Total Stock):</label>
             <input type="file" id="stockMasterFile" accept=".xlsx,.xls,.csv,.tsv,.txt" onchange="onStockFileSelected(event)" style="margin-bottom:10px;" />
 
-            <textarea id="stockPaste" rows="3" placeholder="Optional paste: Stock Master rows..."></textarea>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-              <button class="btn btn-success btn-sm" onclick="parseStockText(document.getElementById('stockPaste').value)">Load Stock Text</button>
-              <button class="btn btn-danger btn-sm" onclick="clearWarehouseMasterData()">Clear Loaded Data</button>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h3>2. ISBN Stock Check (Scan / Type & Enter)</h3>
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                <span id="isbnCountBadge" class="pill">0 Items</span>
-                <button class="btn btn-secondary btn-sm" onclick="toggleIsbnCamera()">📷 Scan Cam</button>
-                <button class="btn btn-secondary btn-sm" id="isbnTorchBtn" onclick="toggleIsbnTorch()" disabled>🔦 Torch</button>
-              </div>
-            </div>
-
-            <div id="isbnCamWrap" class="hidden" style="position:relative;margin-bottom:6px;height:96px;overflow:hidden;border-radius:8px;border:1px solid var(--border);background:#000;">
-              <video id="isbnCamVideo" autoplay playsinline muted style="width:100%;height:96px;object-fit:cover;"></video>
-              <div style="position:absolute;left:0;right:0;top:50%;height:2px;background:rgba(248,113,113,.85);box-shadow:0 0 8px #f87171;"></div>
-              <div id="isbnCamHud" style="position:absolute;left:6px;top:4px;font-size:11px;background:rgba(0,0,0,.6);color:#fff;padding:2px 6px;border-radius:6px;">Scanning ISBN…</div>
-            </div>
-
-            <input type="text" id="isbnChkInput" placeholder="ISBN ya barcode scan/type karo aur Enter dabayein (box series nahi chahiye)..." onkeydown="if(event.key==='Enter') handleIsbnCheckScan(this.value)" style="margin-top:8px;" />
-            <div id="isbnChkMsg" style="margin-top:6px;font-size:13px;color:var(--muted);">Same ISBN do baar scan hua to Scan Count badhega aur ⚠ DUPLICATE dikhega.</div>
-
-            <div class="table-wrap" style="margin-top:10px;max-height:400px;overflow:auto;">
-              <table>
-                <thead><tr>
-                  <th>#</th><th>ISBN</th><th>Title</th><th>Author</th><th>Publisher</th><th>Location</th><th>Restriction</th>
-                  <th>WH02</th><th>WH03</th><th>Total Stock</th><th>Scans</th><th>Manual Stock</th><th>Comment</th><th>Edit</th><th>Del</th>
-                </tr></thead>
-                <tbody id="isbnChkBody"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- TAB 5: PACKING BOX QC & SCAN -->
-      <div id="qcTab" class="tab-panel hidden">
-        <div class="card" style="margin-bottom:14px;">
-          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3>✅ Packing Box QC & Box Series Scan</h3>
-              <span id="packingSheetBadge" class="pill">0 Packing Rows</span>
-              <span id="checkedBoxesBadge" class="pill">0 Checked Boxes</span>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-secondary btn-sm" onclick="syncWarehouseNow()">🔄 Sync Now</button>
-              <button class="btn btn-success btn-sm" onclick="exportCheckedBoxesCsv()">📥 Export Checked Boxes</button>
-            </div>
-          </div>
-          <div id="packingFileStatus" style="font-size:12.5px;color:var(--muted);">Upload Packing Sheet (.xlsx/.csv/.tsv/.txt — Col B Person, Col D Box Series, Col E Scan ISBN, Col F QTY, Col G Weight, Col J Location, Col M FNSKU Title, Col T Case QTY, Col Z QC Mark).</div>
-        </div>
-
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-header">
-              <h3>1. Packing Sheet Upload</h3>
-              <span class="pill">90k+ Ready</span>
-            </div>
-            <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">Packing Sheet File (.xlsx / .xls / .csv / .tsv / .txt):</label>
+            <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">Packing Sheet File (.xlsx / .xls / .csv / .tsv / .txt — Col B Person, Col D Box Series, Col E Scan ISBN, Col F QTY, Col G Weight, Col J Location, Col M FNSKU Title, Col T Case QTY, Col Z QC Mark):</label>
             <input type="file" id="packingSheetFile" accept=".xlsx,.xls,.csv,.tsv,.txt" onchange="onPackingFileSelected(event)" style="margin-bottom:10px;" />
 
-            <textarea id="packingPaste" rows="3" placeholder="Optional paste: Packing Sheet rows..."></textarea>
+            <textarea id="stockPaste" rows="3" placeholder="Optional paste: Stock Master or Packing Sheet rows..."></textarea>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-              <button class="btn btn-secondary btn-sm" onclick="parsePackingText(document.getElementById('packingPaste').value)">Load Packing Text</button>
+              <button class="btn btn-success btn-sm" onclick="parseStockText(document.getElementById('stockPaste').value)">Load Stock Text</button>
+              <button class="btn btn-secondary btn-sm" onclick="parsePackingText(document.getElementById('stockPaste').value)">Load Packing Text</button>
+              <button class="btn btn-danger btn-sm" onclick="clearWarehouseMasterData()">Clear Loaded Data</button>
             </div>
           </div>
 
@@ -746,25 +720,29 @@
               </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
-              <label style="font-size:12px;color:var(--muted);">Scan target:</label>
+              <label style="font-size:12px;color:var(--muted);">Cam/Scanner target:</label>
+              <select id="scanTarget" style="padding:3px 6px;font-size:12px;" onchange="scanTargetChanged()">
+                <option value="qc">QC Box (box series ke saath)</option>
+                <option value="isbn">ISBN Stock Check (bina box series)</option>
+              </select>
               <label style="font-size:12px;display:flex;gap:4px;align-items:center;"><input type="checkbox" id="scanSoundChk" checked /> Beep</label>
               <label style="font-size:12px;display:flex;gap:4px;align-items:center;"><input type="checkbox" id="scanVibChk" checked /> Vibrate</label>
             </div>
 
             <div style="display:flex;gap:8px;">
-              <input type="text" id="boxSeriesInput" placeholder="Box Series (e.g. 1U / U1)..." onkeydown="if(event.key==='Enter') openBoxSeries(this.value)" />
+              <input type="text" id="boxSeriesInput" placeholder="Enter Box Series (e.g. 1U / U1)..." onkeydown="if(event.key==='Enter') openBoxSeries(this.value)" />
               <button class="btn btn-primary btn-sm" onclick="openBoxSeries(document.getElementById('boxSeriesInput').value)">Open Box</button>
             </div>
 
-            <input type="text" id="boxLabelScanInput" style="margin-top:8px;" placeholder="Scan label (ISBN / FNSKU) inside opened box & Enter..." onkeydown="if(event.key==='Enter') handleBoxLabelScan(this.value)" />
-            <div id="boxScanMsg" style="margin-top:6px;font-size:13px;color:var(--muted);">Box series open karein aur labels scan karein.</div>
+            <input type="text" id="boxLabelScanInput" style="margin-top:8px;" placeholder="Scan label (ISBN / FNSKU) inside opened box & press Enter..." onkeydown="if(event.key==='Enter') handleBoxLabelScan(this.value)" />
+            <div id="boxScanMsg" style="margin-top:6px;font-size:13px;color:var(--muted);">Open a Box Series to match scanned labels against Scan ISBN & Case QTY.</div>
             <div id="boxScanList" style="margin-top:6px;max-height:130px;overflow:auto;font-size:12.5px;"></div>
           </div>
         </div>
 
         <div class="card" style="margin-top:14px;">
           <div class="card-header">
-            <h3>3. Active Box — Physical Check & QC OK</h3>
+            <h3>3. Active Box Details, Physical Check & QC OK</h3>
             <span id="activeBoxBadge" class="pill">No Box Open</span>
           </div>
           <div id="activeBoxCard" style="font-size:13px;line-height:1.65;color:var(--muted);">No Box Series selected yet.</div>
@@ -772,15 +750,38 @@
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physTitleOk" /> Title Physical Check</label>
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physWeightOk" /> Weight Physical Check</label>
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="physDamageOk" /> No Physical Damage</label>
-            <input type="text" id="qcRemarkInput" placeholder="QC Remark..." style="max-width:260px;" />
-            <button class="btn btn-success btn-sm" onclick="confirmBoxQcOk()">✅ OK (Add Box to QC List)</button>
+            <input type="text" id="qcRemarkInput" placeholder="QC Remark / Manual Stock note..." style="max-width:260px;" />
+            <button class="btn btn-success btn-sm" onclick="confirmBoxQcOk()">✅ OK (Add Box to List)</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <h3>🔎 ISBN Stock Check (Add Packing — bina Box Series)</h3>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <span id="isbnChkBadge" class="pill">0 ISBN</span>
+              <button class="btn btn-success btn-sm" onclick="exportIsbnCheckCsv()">📥 Export ISBN Check</button>
+              <button class="btn btn-success btn-sm" onclick="xlsxOut(isbnCheckList,'isbn_check','xlsx')">📥 XLSX</button>
+              <button class="btn btn-danger btn-sm" onclick="clearIsbnCheck()">Clear</button>
+            </div>
+          </div>
+          <input type="text" id="isbnChkInput" placeholder="ISBN scan/type karo (box series nahi chahiye) & Enter — Stock Master me dhundh kar data dikhega..." onkeydown="if(event.key==='Enter') handleIsbnCheckScan(this.value)" />
+          <div id="isbnChkMsg" style="margin-top:6px;font-size:13px;color:var(--muted);">Upar wala Stock Master file is check ka data hai. Same ISBN do baar scan hua to Scan Count badhega aur ⚠ DUPLICATE dikhega.</div>
+          <div class="table-wrap" style="margin-top:8px;max-height:360px;overflow:auto;">
+            <table>
+              <thead><tr>
+                <th>#</th><th>ISBN</th><th>Title</th><th>Author</th><th>Publisher</th><th>Location</th><th>Restriction</th>
+                <th>WH02</th><th>WH03</th><th>Total Stock</th><th>Scans</th><th>Manual Stock</th><th>Comment</th><th>Del</th>
+              </tr></thead>
+              <tbody id="isbnChkBody"></tbody>
+            </table>
           </div>
         </div>
 
         <div class="card" style="margin-top:14px;">
           <div class="card-header">
-            <h3>4. Checked Boxes List (QC Approved)</h3>
-            <span id="qcBoxesBadge" class="pill">0 Boxes</span>
+            <h3>4. Checked Boxes List (Export to Mail Manager)</h3>
+            <span id="checkedBoxesBadge" class="pill">0 Checked Boxes</span>
           </div>
           <div class="table-wrap">
             <table>
@@ -795,9 +796,9 @@
                   <th>Matched Scans</th>
                   <th>Weight</th>
                   <th>Location</th>
+                  <th>Stock Master</th>
                   <th>QC Status</th>
                   <th>Edit</th>
-                  <th>Del</th>
                 </tr>
               </thead>
               <tbody id="checkedBoxesBody"></tbody>
@@ -806,7 +807,7 @@
         </div>
       </div>
 
-      <!-- TAB 6: FULL ADMIN PANEL -->
+      <!-- TAB 5: FULL ADMIN PANEL -->
       <div id="adminTab" class="tab-panel hidden">
         <div class="card">
           <div class="card-header">
@@ -825,7 +826,7 @@
           <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:12px;font-size:13px;">
             <strong>Section Access:</strong>
             <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permExtractor" checked /> Book Extractor</label>
-            <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permTop100" checked /> Top 1-100</label>
+            <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permTop100" checked /> Top 1-100 (Extractor card)</label>
             <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permWarehouse" checked /> Stock & Box QC</label>
             <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permAdmin" /> Admin Panel</label>
           </div>
@@ -846,6 +847,58 @@
               </thead>
               <tbody id="adminUsersBody"></tbody>
             </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px;border-color:#f59e0b;">
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <h3>🛰 Live Jobs Monitor (multi-user) — Admin</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <span id="adminJobsPill" class="pill">—</span>
+              <button class="btn btn-secondary btn-sm" onclick="adminRefreshJobs()">🔄 Refresh</button>
+              <button class="btn btn-danger btn-sm" onclick="adminStopAll()">⏹ Stop ALL jobs</button>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:260px;overflow:auto;">
+            <table>
+              <thead><tr><th>Job</th><th>User</th><th>Mode</th><th>Site</th><th>Progress</th><th>Rows</th><th>Proxy</th><th>Status</th><th></th></tr></thead>
+              <tbody id="adminJobsBody"><tr><td colspan="9" style="color:var(--muted);">Koi job nahi.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px;border-color:#10b981;">
+          <div class="card-header">
+            <h3>🔁 Proxy Rotation & Server Limits — Admin</h3>
+            <span id="adminProxyPill" class="pill">—</span>
+          </div>
+          <div class="grid-3" style="margin-bottom:10px;">
+            <input type="password" id="admToken" placeholder="Server Admin Token (agar .env me ADMIN_TOKEN set hai)" autocomplete="off" />
+            <div><label style="font-size:12px;color:var(--muted);">Parallel jobs (1–8) — baaki queue me</label><input type="number" id="admMaxParallel" min="1" max="8" value="2" /></div>
+            <div><label style="font-size:12px;color:var(--muted);">Max items per job (0 = unlimited)</label><input type="number" id="admMaxItems" min="0" value="0" /></div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:8px;font-size:13px;">
+            <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="admProxyOn" /> Proxy rotation ON</label>
+            <label style="display:flex;align-items:center;gap:6px;">Har <input type="number" id="admRotateEvery" min="0" max="1000" value="10" style="width:72px;padding:5px 8px;" /> item baad proxy badlo (0 = sirf fail par)</label>
+            <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="admRotateFail" checked /> Item fail ho to next proxy</label>
+          </div>
+          <textarea id="admProxies" rows="4" placeholder="Har line me ek proxy:&#10;http://user:pass@host:port&#10;host:port&#10;host:port:user:pass&#10;socks5://host:port"></textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <button class="btn btn-success btn-sm" onclick="adminSaveSettings()">💾 Save settings</button>
+            <button class="btn btn-secondary btn-sm" onclick="adminTestProxies()">🧪 Test proxies</button>
+            <button class="btn btn-secondary btn-sm" onclick="adminLoadSettings()">↩ Reload</button>
+          </div>
+          <div id="adminProxyResult" style="font-size:12.5px;color:var(--muted);margin-top:8px;white-space:pre-wrap;"></div>
+          <p style="font-size:11.5px;color:var(--muted);margin:8px 0 0;">Proxy list server ke <code>settings.json</code> me save hoti hai (GitHub par mat daalna). Password yahan masked (***) dikhta hai.</p>
+        </div>
+
+        <div class="card" style="margin-top:16px;">
+          <div class="card-header">
+            <h3>📜 Activity Log — kisne kab kya chalaya</h3>
+            <div style="display:flex;gap:8px;"><button class="btn btn-secondary btn-sm" onclick="adminLoadActivity()">🔄 Refresh</button><button class="btn btn-danger btn-sm" onclick="adminClearActivity()">Clear</button></div>
+          </div>
+          <div class="table-wrap" style="max-height:260px;overflow:auto;">
+            <table><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Detail</th></tr></thead><tbody id="adminActBody"></tbody></table>
           </div>
         </div>
 
@@ -877,22 +930,6 @@
             <span id="diskLine" style="font-size:12px;color:var(--muted);">—</span>
             <button type="button" class="btn btn-secondary btn-sm" onclick="cleanBrowserCache()">Browser cache saaf karo</button>
           </div>
-        </div>
-
-        <!-- Browser Extension: Direct ON/OFF toggle (no file selection) -->
-        <div class="card" style="margin-top:16px;border-color:#10b981;">
-          <div class="card-header">
-            <h3>🧩 Browser Extension — Direct Auto-Load</h3>
-            <span id="extAdminPill" class="pill">OFF</span>
-          </div>
-          <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;">Extension auto-loads directly from project's Extention/<browser> folder into Chrome / Firefox / Edge on browser start (Manifest V3 service worker). No file selection needed — just turn it ON/OFF.</p>
-          <p style="font-size:12px;color:#ef4444;margin:0 0 10px;">🔐 Admin key: "asswc"</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
-            <label style="font-size:13px;font-weight:600;color:var(--ink);">Extension:</label>
-            <button type="button" class="btn btn-success btn-sm" id="extToggleBtn" onclick="extToggle()">🔴 Turn OFF</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="extStatus()">🔍 Status</button>
-          </div>
-          <div id="extStatusLine" style="font-size:12px;color:var(--muted);margin-top:10px;">Status: —</div>
         </div>
       </div>
 
@@ -948,7 +985,7 @@
       await fetch(`${API_BASE}/browser/visibility`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ headless: backgroundBrowserEnabled }),
+        body: JSON.stringify({ headless: backgroundBrowserEnabled, job_id: currentJobId || null, user_id: curUserId() }),
       });
     } catch (e) {}
   }
@@ -987,15 +1024,17 @@
       : { extractor: false, top100: false, warehouse: true, admin: false });
     const tabMap = [
       { id: "extractorTab", ok: !!perms.extractor },
-      { id: "top100Tab", ok: !!perms.top100 },
-      { id: "stockTab", ok: !!perms.warehouse },
-      { id: "qcTab", ok: !!perms.warehouse },
+      { id: "warehouseTab", ok: !!perms.warehouse },
+      { id: "labelTab", ok: !!perms.warehouse },
       { id: "adminTab", ok: !!perms.admin && user.role === "ADMIN" },
     ];
-    const navBtns = document.querySelectorAll(".nav-tab");
+    const navBtns = tabMap.map(t => document.querySelector(`.nav-tab[onclick*="${t.id}"]`));
+    document.getElementById("jobBar").classList.toggle("hidden", !perms.extractor);
     tabMap.forEach((t, idx) => {
       if (navBtns[idx]) navBtns[idx].classList.toggle("hidden", !t.ok);
     });
+    const t100 = document.getElementById("top100Card");
+    if (t100) t100.classList.toggle("hidden", !perms.top100);
     const firstAllowed = tabMap.find(t => t.ok);
     if (firstAllowed && navBtns.length) {
       const firstIdx = tabMap.indexOf(firstAllowed);
@@ -1006,12 +1045,10 @@
     syncBrowserChoice();
     syncBackgroundToggleBtn();
     renderAdminTable();
-    checkHelper(false);
-    startServerPowerPoll();
+checkHelper(false);
   }
 
   function logout() {
-    stopServerPowerPoll();
     sessionStorage.removeItem("wh_sess_v34");
     location.reload();
   }
@@ -1103,74 +1140,8 @@
     } catch (e) {}
     badge.textContent = "⚠️ Server Offline (Run start_helper.bat & Refresh)";
     badge.className = "pill pill-warn";
-    if (manual) alert("Local server offline hai. Pehle start_helper.bat run karein.");
+    if (manual) alert("Local server offline hai. Pehle start.bat run karein.");
     return false;
-  }
-
-  /* ================= SERVER POWER ON/OFF ================= */
-  let serverPowerPoll = null;
-
-  function updateServerPowerUI(online) {
-    const pill = document.getElementById("serverPowerPill");
-    const offBtn = document.getElementById("serverOffBtn");
-    const onBtn = document.getElementById("serverOnBtn");
-    if (online) {
-      pill.textContent = "⚡ Server: ON";
-      pill.className = "pill pill-ok";
-      offBtn.disabled = false;
-      onBtn.disabled = true;
-    } else {
-      pill.textContent = "⚡ Server: OFF";
-      pill.className = "pill pill-warn";
-      offBtn.disabled = true;
-      onBtn.disabled = false;
-    }
-  }
-
-  async function serverPower(action) {
-    if (action === "off") {
-      if (!confirm("Local server ko band karna hai? Extraction work bhi ruk jayega. Confirm karein?")) return;
-      try {
-        const r = await fetch(`${API_BASE}/shutdown`, { method: "POST" });
-        if (r.ok) {
-          const d = await r.json();
-          alert(d.message || "Server band ho raha hai...");
-          updateServerPowerUI(false);
-        } else {
-          const d = await r.json().catch(() => ({}));
-          alert("Server band karne mein error: " + (d.detail || "unknown"));
-        }
-      } catch (e) {
-        // Server already down OR request failed because server closed
-        updateServerPowerUI(false);
-        alert("Server band ho gaya hai (ya pehle se band hai).");
-      }
-      return;
-    }
-
-    // action === "on": browser se python process start nahi ho sakta, sirf hint dein
-    alert("Server ko start karne ke liye: start_helper.bat file par double-click karein, ya run_server.bat run karein. Server start hone ke baad 'Refresh Server' dabayein.");
-  }
-
-  function startServerPowerPoll() {
-    if (serverPowerPoll) return;
-    serverPowerPoll = setInterval(async () => {
-      try {
-        const controller = new AbortController();
-        const to = setTimeout(() => controller.abort(), 4000);
-        const r = await fetch(`${API_BASE}/health?t=${Date.now()}`, { signal: controller.signal });
-        clearTimeout(to);
-        updateServerPowerUI(r.ok);
-      } catch (e) {
-        updateServerPowerUI(false);
-      }
-    }, 5000);
-    // ek baar immediately check karein
-    updateServerPowerUI(await (async () => { try { const r = await fetch(`${API_BASE}/health?t=${Date.now()}`); return r.ok; } catch (e) { return false; } })());
-  }
-
-  function stopServerPowerPoll() {
-    if (serverPowerPoll) { clearInterval(serverPowerPoll); serverPowerPoll = null; }
   }
 
   let selectedMarketplace = "amazon.in";
@@ -1178,6 +1149,7 @@
     selectedMarketplace = site;
     document.getElementById("btnSiteIn").classList.toggle("active", site === "amazon.in");
     document.getElementById("btnSiteCom").classList.toggle("active", site === "amazon.com");
+    document.getElementById("hdrMarket").value = site;
     const sb = document.getElementById("siteBadge");
     sb.textContent = `Search Site: ${site}`;
     sb.className = "pill " + (site === "amazon.in" ? "pill-in" : "pill-com");
@@ -1189,6 +1161,7 @@
     document.querySelectorAll(".nav-tab").forEach(b => b.classList.remove("active"));
     document.getElementById(id).classList.remove("hidden");
     btn.classList.add("active");
+    if (id === "adminTab" && typeof adminTabOpened === "function") adminTabOpened();
   }
 
   function cleanStr(s) {
@@ -1280,7 +1253,7 @@
     const idKey = cleanStr(x.asin || x.isbn13 || x.isbn10 || x.url || "").toLowerCase();
     const tKey = cleanStr(x.title).toLowerCase();
     const bKey = cleanStr(x.binding).toLowerCase();
-    return `${idKey}|${tKey}|${bKey}`;
+    return `${idKey}|${tKey}|${bKey}|${cleanStr(x.marketplace).toLowerCase()}`;
   }
 
   function dedupeRows(rows) {
@@ -1333,6 +1306,7 @@
       url: urlStr,
       sequence_no: r.sequence_no ?? "",
       search_source: cleanStr(r.search_source),
+      working_source: cleanStr(r.working_source),
       asin: asinVal,
       collection_url: cleanStr(r.collection_url),
       collection_count: cleanStr(r.collection_count),
@@ -1344,10 +1318,54 @@
     };
   }
 
-  async function triggerBackendExtract(mode, items, maxPages = 1) {
+  function curUserId() {
+    try { return (JSON.parse(sessionStorage.getItem("wh_sess_v34") || "{}").id) || "anon"; } catch (e) { return "anon"; }
+  }
+  let currentJobId = sessionStorage.getItem("wh_job_id") || "";
+  function usZip() {
+    const v = (document.getElementById("usZip")?.value || "").trim();
+    return /^\d{5}$/.test(v) ? v : "10001";
+  }
+  function jobQs() { return `job_id=${encodeURIComponent(currentJobId)}&user_id=${encodeURIComponent(curUserId())}`; }
+
+  function startProgressPoll(baseCount) {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(async () => {
+      try {
+        const st = await (await fetch(`${API_BASE}/extract/progress?${jobQs()}`)).json();
+        if (st.job_id && st.job_id !== currentJobId) { currentJobId = st.job_id; sessionStorage.setItem("wh_job_id", currentJobId); }
+        const part = st.book_total ? (st.done_books || 0) / st.book_total : 0;
+        const pct = st.total > 0 ? Math.min(100, Math.round(((st.completed + part) / st.total) * 100)) : 0;
+        document.getElementById("progressFill").style.width = `${pct}%`;
+        document.getElementById("progressPct").textContent = `${pct}% (${st.completed} / ${st.total})`;
+        document.getElementById("currentItemText").textContent = st.current_item || "None";
+        document.getElementById("progressText").textContent = st.status_msg || "";
+        const capBanner = document.getElementById("captchaAlertBanner");
+        if (capBanner) capBanner.classList.toggle("hidden", !st.captcha_paused);
+        const pp = document.getElementById("proxyPill");
+        if (pp) { pp.classList.toggle("hidden", !st.proxy); pp.textContent = "Proxy: " + (st.proxy || "—"); }
+        const sb = document.getElementById("stopJobBtn");
+        if (sb) sb.classList.toggle("hidden", !st.running);
+        renderFailedItems(st.failed_items);
+        if (st.rows && st.rows.length) {
+          extractedRows = dedupeRows([...extractedRows.slice(0, baseCount), ...st.rows]);
+          localStorage.setItem("book_rows_v33", JSON.stringify(extractedRows));
+          renderResultsTable();
+        }
+        if (!st.running) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      } catch (e) {}
+    }, 1000);
+  }
+
+  async function triggerBackendExtract(mode, items, maxPages = 1, isResume = false) {
     const ok = await checkHelper(false);
-    if (!ok) return alert("Local server offline hai! start_helper.bat run karein.");
+    if (!ok) return alert("Local server offline hai! start.bat run karein.");
     const baseCount = extractedRows.length;
+    sessionStorage.setItem("wh_last_req", JSON.stringify({ mode, items, maxPages }));
+    if (!isResume) sessionStorage.setItem("wh_full_req", JSON.stringify({ mode, items, maxPages }));
     try {
       const resp = await fetch(`${API_BASE}/extract/start`, {
         method: "POST",
@@ -1362,37 +1380,129 @@
           selected_fields: getSelectedFieldsList(),
           turbo: !!document.getElementById("turboChk")?.checked,
           http_first: !!document.getElementById("httpFirstChk")?.checked,
-          proxy: document.getElementById("proxyListInput")?.value || "",
-          proxy_rotate: !!document.getElementById("proxyRotateChk")?.checked,
+          user_id: curUserId(),
+          us_zip: usZip(),
         }),
       });
       if (!resp.ok) return alert((await resp.json()).detail || "Start failed");
-      if (pollTimer) clearInterval(pollTimer);
-      pollTimer = setInterval(async () => {
-        try {
-          const st = await (await fetch(`${API_BASE}/extract/progress`)).json();
-          const pct = st.total > 0 ? Math.round((st.completed / st.total) * 100) : 0;
-          document.getElementById("progressFill").style.width = `${pct}%`;
-          document.getElementById("progressPct").textContent = `${pct}% (${st.completed} / ${st.total})`;
-          document.getElementById("currentItemText").textContent = st.current_item || "None";
-          document.getElementById("progressText").textContent = st.status_msg || "";
-          const capBanner = document.getElementById("captchaAlertBanner");
-          if (capBanner) capBanner.classList.toggle("hidden", !st.captcha_paused);
-          renderFailedItems(st.failed_items);
-          if (st.rows && st.rows.length) {
-            extractedRows = dedupeRows([...extractedRows.slice(0, baseCount), ...st.rows]);
-            localStorage.setItem("book_rows_v33", JSON.stringify(extractedRows));
-            renderResultsTable();
-          }
-          if (!st.running) {
-            clearInterval(pollTimer);
-            pollTimer = null;
-          }
-        } catch (e) {}
-      }, 1000);
+      const d = await resp.json();
+      currentJobId = d.job_id || ""; sessionStorage.setItem("wh_job_id", currentJobId);
+      startProgressPoll(baseCount);
     } catch (e) {
       alert("Connection error");
     }
+  }
+
+  async function stopMyJob() {
+    if (!confirm("Apna chal raha job stop karna hai?")) return;
+    try { await fetch(`${API_BASE}/extract/stop?${jobQs()}`, { method: "POST" }); } catch (e) { alert("Server offline."); }
+  }
+
+  async function jobAction(action) {
+    try {
+      const d = await (await fetch(`${API_BASE}/extract/${action}?${jobQs()}`, { method: "POST" })).json();
+      if (!d.ok) alert(d.detail || "Nahi hua");
+    } catch (e) { alert("Server offline."); }
+  }
+  async function restartJob() {
+    const last = JSON.parse(sessionStorage.getItem("wh_full_req") || "null");
+    if (!last) return alert("Restart ke liye pehle koi job chalayein.");
+    if (!confirm("Job shuru se dobara chalana hai?")) return;
+    try { await fetch(`${API_BASE}/extract/stop?${jobQs()}`, { method: "POST" }); } catch (e) { return alert("Server offline."); }
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    await triggerBackendExtract(last.mode, last.items, last.maxPages);
+  }
+  async function serverOff() {
+    if (!confirm("Server band karna hai? Sab jobs ruk jayenge.")) return;
+    try {
+      const r = await fetch(`${API_BASE}/shutdown`, { method: "POST" });
+      alert(r.ok ? "Server band ho raha hai. Dobara chalane ke liye start.bat." : (await r.json()).detail);
+    } catch (e) { alert("Server pehle se band hai."); }
+  }
+
+  function addTaskRow() {
+    const copy = document.querySelector(".mxRow").cloneNode(true);
+    copy.querySelector(".mxInput").value = copy.querySelector(".mxFile").value = "";
+    document.getElementById("mxRows").appendChild(copy);
+  }
+  async function pdfItems(file) {
+    if (!file) return [];
+    const fd = new FormData();
+    fd.append("files", file); fd.append("text", ""); fd.append("source", file.name);
+    const r = await fetch(`${API_BASE}/universal/parse`, { method: "POST", body: fd });
+    if (!r.ok) { alert("PDF parse fail"); return []; }
+    const modes = { isbn: "isbn", link: "link", title: "title_author" };
+    return ((await r.json()).items || []).map(it => ({ mode: modes[it.kind], query: it.query, source: it.source || file.name }));
+  }
+  async function startMatrix() {
+    for (const row of document.querySelectorAll(".mxRow")) {
+      const val = c => row.querySelector(c).value;
+      const mode = val(".mxMode");
+      let items = val(".mxInput").split("\n").map(s => s.trim()).filter(Boolean)
+        .map(query => ({ mode, query, source: query, top_n: 5, max_pages: 1 }));
+      if (mode === "pdf") {
+        try { items = await pdfItems(row.querySelector(".mxFile").files[0]); } catch (e) { return alert("Server offline."); }
+      }
+      if (!items.length) continue;
+      try {
+        const resp = await fetch(`${API_BASE}/extract/start`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: mode === "pdf" ? "isbn" : mode, items, marketplace: val(".mxMarket"), browser: val(".mxBrowser"), headless: backgroundBrowserEnabled,
+            selected_fields: getSelectedFieldsList(), us_zip: usZip(), user_id: curUserId(), allow_parallel: true }),
+        });
+        const d = await resp.json();
+        if (!resp.ok) { alert(d.detail || "Start failed"); continue; }
+        watchMatrixJob(d.job_id, `${mode} | ${val(".mxBrowser")} | ${val(".mxMarket")}`);
+      } catch (e) { return alert("Server offline."); }
+    }
+  }
+  function watchMatrixJob(id, label) {
+    const line = document.createElement("div"), text = document.createElement("span");
+    line.appendChild(text);
+    const qs = `job_id=${id}&user_id=${encodeURIComponent(curUserId())}`;
+    for (const [icon, action] of [["⏸", "pause"], ["▶", "resume"], ["⏹", "stop"]]) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn btn-sm"; b.textContent = icon;
+      b.onclick = () => fetch(`${API_BASE}/extract/${action}?${qs}`, { method: "POST" });
+      line.appendChild(b);
+    }
+    document.getElementById("mxStatus").appendChild(line);
+    const timer = setInterval(async () => {
+      try {
+        const st = await (await fetch(`${API_BASE}/extract/progress?${qs}`)).json();
+        text.textContent = `${label}: ${st.completed}/${st.total} • ${st.status_msg || ""} `;
+        if (st.rows && st.rows.length) {
+          extractedRows = dedupeRows([...extractedRows, ...st.rows]);
+          localStorage.setItem("book_rows_v33", JSON.stringify(extractedRows));
+          renderResultsTable();
+        }
+        if (!st.running) clearInterval(timer);
+      } catch (e) {}
+    }, 2000);
+  }
+
+  // atka hua job band karke bache hue items se dobara start
+  async function refreshRestartJob() {
+    const last = JSON.parse(sessionStorage.getItem("wh_last_req") || "null");
+    if (!last) return location.reload();
+    try {
+      const st = await (await fetch(`${API_BASE}/extract/progress?${jobQs()}`)).json();
+      const done = st.completed || 0;
+      if (!st.running && done >= last.items.length) return alert("Job poora ho chuka hai.");
+      if (st.running) await fetch(`${API_BASE}/extract/stop?${jobQs()}`, { method: "POST" });
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      const rest = last.items.slice(done);
+      if (rest.length && st.done_books) rest[0] = { ...rest[0], start_book: st.done_books + 1 };
+      await triggerBackendExtract(last.mode, rest, last.maxPages, true);
+    } catch (e) { alert("Server jawab nahi de raha. start.bat dobara chalayein."); }
+  }
+
+  // page reload / phone se wapas aane par chal raha job dobara dikhao
+  async function resumeJobPolling() {
+    try {
+      const st = await (await fetch(`${API_BASE}/extract/progress?${jobQs()}`)).json();
+      if (st.running) startProgressPoll(extractedRows.length);
+    } catch (e) {}
   }
 
 
@@ -1418,7 +1528,7 @@
     const txt = document.getElementById("uniText").value;
     if (!uniFiles.length && !txt.trim()) { uniItems = []; uniDirty = false; uniRenderPreview(); return false; }
     const ok = await checkHelper(false);
-    if (!ok) { alert("Local server offline hai! start_helper.bat run karein."); return false; }
+    if (!ok) { alert("Local server offline hai! start.bat run karein."); return false; }
     const fd = new FormData();
     uniFiles.forEach(f => fd.append("files", f));
     fd.append("text", txt);
@@ -1736,6 +1846,92 @@
   /* ==== CLOUD SYNC END ==== */
 
 
+  /* ================= ADMIN: jobs / proxy / activity ================= */
+  let adminJobsTimer = null;
+  async function adminApi(path, opt = {}) {
+    const tok = (document.getElementById("admToken")?.value || localStorage.getItem("wh_admin_token") || "").trim();
+    const headers = { "Content-Type": "application/json", "X-User": curUserId(), ...(tok ? { "X-Admin-Token": tok } : {}), ...(opt.headers || {}) };
+    const r = await fetch(`${API_BASE}${path}`, { ...opt, headers });
+    let d = {}; try { d = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+    return d;
+  }
+  async function adminLoadSettings() {
+    try {
+      const t = document.getElementById("admToken"); if (t && !t.value) t.value = localStorage.getItem("wh_admin_token") || "";
+      const d = await adminApi("/admin/settings");
+      document.getElementById("admProxyOn").checked = !!d.proxy_enabled;
+      document.getElementById("admRotateEvery").value = d.rotate_every;
+      document.getElementById("admRotateFail").checked = !!d.rotate_on_fail;
+      document.getElementById("admMaxParallel").value = d.max_parallel;
+      document.getElementById("admMaxItems").value = d.max_items_per_job;
+      document.getElementById("admProxies").value = d.proxies || "";
+      document.getElementById("adminProxyPill").textContent = `${d.proxy_enabled ? "ON" : "OFF"} • ${d.proxy_count} proxy • ${d.max_parallel} parallel`;
+      document.getElementById("adminProxyPill").className = "pill " + (d.proxy_enabled ? "pill-ok" : "");
+    } catch (e) { document.getElementById("adminProxyPill").textContent = "⚠ " + e.message; }
+  }
+  async function adminSaveSettings() {
+    try {
+      localStorage.setItem("wh_admin_token", document.getElementById("admToken").value.trim());
+      await adminApi("/admin/settings", { method: "POST", body: JSON.stringify({
+        proxy_enabled: document.getElementById("admProxyOn").checked,
+        rotate_every: parseInt(document.getElementById("admRotateEvery").value || "0", 10),
+        rotate_on_fail: document.getElementById("admRotateFail").checked,
+        max_parallel: parseInt(document.getElementById("admMaxParallel").value || "1", 10),
+        max_items_per_job: parseInt(document.getElementById("admMaxItems").value || "0", 10),
+        proxies: document.getElementById("admProxies").value,
+      }) });
+      await adminLoadSettings();
+      document.getElementById("adminProxyResult").textContent = "✅ Saved.";
+    } catch (e) { alert("Save fail: " + e.message); }
+  }
+  async function adminTestProxies() {
+    const out = document.getElementById("adminProxyResult"); out.textContent = "Testing...";
+    try {
+      const d = await adminApi("/admin/proxy/test", { method: "POST" });
+      out.textContent = d.results.length ? d.results.map(r => r.ok ? `✅ ${r.proxy} → IP ${r.ip} (${r.ms} ms)` : `❌ ${r.proxy} → ${r.detail}`).join("\n") : "Proxy list khali hai (pehle Save karein).";
+    } catch (e) { out.textContent = "⚠ " + e.message; }
+  }
+  async function adminRefreshJobs() {
+    const tb = document.getElementById("adminJobsBody"); if (!tb) return;
+    try {
+      const d = await adminApi("/admin/jobs");
+      const run = d.jobs.filter(j => j.running).length, q = d.jobs.filter(j => j.queued).length;
+      document.getElementById("adminJobsPill").textContent = `${run} running • ${q} queued • limit ${d.max_parallel}`;
+      tb.innerHTML = d.jobs.length ? d.jobs.map(j => `<tr>
+        <td>${esc_(j.job_id)}</td><td><b>${esc_(j.user)}</b></td><td>${esc_(j.mode)}</td><td>${esc_(j.marketplace)}</td>
+        <td>${j.completed}/${j.total}</td><td>${j.rows}</td><td>${esc_(j.proxy || "direct")}</td>
+        <td>${j.captcha_paused ? "⏸ CAPTCHA " : ""}${j.queued ? "⏳ queue" : j.running ? "▶ running" : "✔ done"}<br><span style="font-size:11px;color:var(--muted);">${esc_(j.status)}</span></td>
+        <td>${j.running || j.queued ? `<button class="btn btn-danger btn-sm" onclick="adminStopJob('${j.job_id}')">Stop</button>` : ""}</td></tr>`).join("")
+        : `<tr><td colspan="9" style="color:var(--muted);">Koi job nahi.</td></tr>`;
+    } catch (e) { document.getElementById("adminJobsPill").textContent = "⚠ " + e.message; }
+  }
+  async function adminStopJob(id) { try { await adminApi(`/admin/jobs/${id}/stop`, { method: "POST" }); adminRefreshJobs(); } catch (e) { alert(e.message); } }
+  async function adminStopAll() { if (!confirm("Saare chal rahe/queued jobs stop karne hain?")) return; try { await adminApi("/admin/jobs/stop-all", { method: "POST" }); adminRefreshJobs(); } catch (e) { alert(e.message); } }
+  async function adminLoadActivity() {
+    try {
+      const d = await adminApi("/admin/activity?limit=200");
+      document.getElementById("adminActBody").innerHTML = d.rows.map(r => `<tr><td>${esc_(r.t)}</td><td>${esc_(r.user)}</td><td>${esc_(r.action)}</td><td>${esc_(r.detail)}</td></tr>`).join("") || `<tr><td colspan="4" style="color:var(--muted);">Abhi kuch nahi.</td></tr>`;
+    } catch (e) { document.getElementById("adminActBody").innerHTML = `<tr><td colspan="4">⚠ ${esc_(e.message)}</td></tr>`; }
+  }
+  async function adminClearActivity() { if (!confirm("Activity log clear karna hai?")) return; try { await adminApi("/admin/activity", { method: "DELETE" }); adminLoadActivity(); } catch (e) { alert(e.message); } }
+  function adminTabOpened() {
+    adminLoadSettings(); adminRefreshJobs(); adminLoadActivity();
+    if (adminJobsTimer) clearInterval(adminJobsTimer);
+    adminJobsTimer = setInterval(() => { if (!document.getElementById("adminTab").classList.contains("hidden") && !document.hidden) adminRefreshJobs(); else if (document.getElementById("adminTab").classList.contains("hidden")) { clearInterval(adminJobsTimer); adminJobsTimer = null; } }, 3000);
+  }
+
+  async function confirmCaptchaResume() {
+    try {
+      await fetch(`${API_BASE}/extract/resume-captcha?${jobQs()}`, { method: "POST" });
+      const capBanner = document.getElementById("captchaAlertBanner");
+      if (capBanner) capBanner.classList.add("hidden");
+      document.getElementById("progressText").textContent = "✅ OK confirmed — resuming working...";
+    } catch (e) {
+      alert("Server connection error while resuming.");
+    }
+  }
+
   function runIsbnWorking() {
     const src = cleanStr(document.getElementById("isbnSourceInput").value);
     const isbns = getIsbnList();
@@ -1822,6 +2018,7 @@
     { key: "priority", label: "Priority", enabled: true },
     { key: "sequence_no", label: "sequence No", enabled: true },
     { key: "search_source", label: "search Source", enabled: true },
+    { key: "working_source", label: "Working Source", enabled: true },
     { key: "isbn13", label: "ISBN-13", enabled: true },
     { key: "isbn10", label: "ISBN-10 / ASIN", enabled: true },
     { key: "title", label: "Title", enabled: true },
@@ -1848,11 +2045,19 @@
   ];
   let pendingExportFormat = null;
 
+  function visibleRows() {
+    const want = document.getElementById("wsFilter").value;
+    return want ? extractedRows.filter(r => r.working_source === want) : extractedRows;
+  }
   function renderResultsTable() {
+    const sel = document.getElementById("wsFilter"), cur = sel.value;
+    const list = [...new Set(extractedRows.map(r => r.working_source).filter(Boolean))];
+    sel.replaceChildren(new Option("All working sources", ""), ...list.map(v => new Option(v, v)));
+    sel.value = list.includes(cur) ? cur : "";
     const activeCols = COLUMNS_CONFIG.filter(c => c.enabled);
     document.getElementById("resultsHead").innerHTML = activeCols.map(c => `<th>${c.label}</th>`).join("");
     extractedRows = dedupeRows(extractedRows);
-    document.getElementById("resultsBody").innerHTML = extractedRows.map(raw => {
+    document.getElementById("resultsBody").innerHTML = visibleRows().map(raw => {
       const r = sanitizeRow(raw);
       return `<tr>${activeCols.map(c => {
         const val = r[c.key] ?? "";
@@ -1918,7 +2123,7 @@
     const activeCols = COLUMNS_CONFIG.filter(c => c.enabled);
     const matrix = [
       activeCols.map(c => c.label),
-      ...extractedRows.map(raw => {
+      ...visibleRows().map(raw => {
         const r = sanitizeRow(raw);
         return activeCols.map(c => r[c.key] ?? "");
       })
@@ -1950,7 +2155,7 @@
 
   async function resumeCheckpoint() {
     try {
-      const d = await (await fetch(`${API_BASE}/checkpoint`)).json();
+      const d = await (await fetch(`${API_BASE}/checkpoint?user=${encodeURIComponent(curUserId())}`)).json();
       if (d.rows && d.rows.length) {
         extractedRows = dedupeRows(d.rows);
         localStorage.setItem("book_rows_v33", JSON.stringify(extractedRows));
@@ -1963,7 +2168,7 @@
     extractedRows = [];
     localStorage.removeItem("book_rows_v33");
     renderResultsTable();
-    try { await fetch(`${API_BASE}/checkpoint`, { method: "DELETE" }); } catch (e) {}
+    try { await fetch(`${API_BASE}/checkpoint?user=${encodeURIComponent(curUserId())}`, { method: "DELETE" }); } catch (e) {}
   }
 
     let top100InRows = [], top100ComRows = [], top100Poll = null;
@@ -1974,7 +2179,7 @@
     const resp = await fetch(`${API_BASE}/top100/start`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ browser: selectedBrowser, headless: backgroundBrowserEnabled, limit: 100 }),
+      body: JSON.stringify({ browser: selectedBrowser, headless: backgroundBrowserEnabled, limit: 100, us_zip: usZip() }),
     });
     if (!resp.ok) return alert((await resp.json()).detail || "Top 100 start failed");
     if (top100Poll) clearInterval(top100Poll);
@@ -2064,7 +2269,7 @@
     }
     const badge = document.getElementById("stockCountBadge");
     if (badge) badge.textContent = `${stockMasterMap.size.toLocaleString()} Stock ISBNs`;
-    const st = document.getElementById("stockFileStatus");
+    const st = document.getElementById("fileUploadStatus");
     if (st) st.textContent = `Stock Master loaded: ${count.toLocaleString()} valid ISBN rows.`;
   }
 
@@ -2072,6 +2277,8 @@
     const lines = String(rawText || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     packingRowsBySeries.clear();
     let rowCount = 0;
+    let labelCol = lines.length ? splitDelimitedLine(lines[0]).findIndex(h => /label\s*change/i.test(h)) : -1;
+    if (labelCol < 0) labelCol = 26;   // Column Z ke baad = AA
     for (const ln of lines) {
       const cols = splitDelimitedLine(ln);
       const series = cleanStr(cols[3] ?? "").toUpperCase();
@@ -2088,7 +2295,8 @@
         location: cleanStr(cols[9] ?? ""),
         fnskuTitle: cleanStr(cols[12] ?? ""),
         caseQty: Math.max(1, Number(String(cols[19] ?? cols[5] ?? "1").replace(/[^0-9.-]/g, "")) || 1),
-        colZNote: cleanStr(cols[25] ?? "")
+        colZNote: cleanStr(cols[25] ?? ""),
+        labelCode: cleanCodeToken(cols[labelCol] ?? "")
       };
       if (!packingRowsBySeries.has(series)) packingRowsBySeries.set(series, []);
       packingRowsBySeries.get(series).push(record);
@@ -2096,18 +2304,18 @@
     }
     const badge = document.getElementById("packingSheetBadge");
     if (badge) badge.textContent = `${rowCount.toLocaleString()} Packing Rows (${packingRowsBySeries.size} Boxes)`;
-    const st = document.getElementById("packingFileStatus");
+    const st = document.getElementById("fileUploadStatus");
     if (st) st.textContent = `Packing sheet loaded: ${rowCount.toLocaleString()} rows across ${packingRowsBySeries.size} box series.`;
   }
 
-  async function postLargeFileToServer(file, type) {
+  async function postLargeFileToServer(file) {
     const fd = new FormData();
     fd.append("file", file);
     try {
       const res = await fetch(`${API_BASE}/files/large-upload`, { method: "POST", body: fd });
       if (res.ok) {
         const info = await res.json();
-        const st = document.getElementById(type === "stock" ? "stockFileStatus" : "packingFileStatus");
+        const st = document.getElementById("fileUploadStatus");
         if (st) st.textContent = `Uploaded ${info.filename} (${info.size_mb} MB, ${info.row_count} rows).`;
       }
     } catch (_) {}
@@ -2140,14 +2348,14 @@
   function onStockFileSelected(ev) {
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
-    postLargeFileToServer(file, "stock");
+    postLargeFileToServer(file);
     readSpreadsheetOrText(file, (txt) => parseStockText(txt));
   }
 
   function onPackingFileSelected(ev) {
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
-    postLargeFileToServer(file, "packing");
+    postLargeFileToServer(file);
     readSpreadsheetOrText(file, (txt) => parsePackingText(txt));
   }
 
@@ -2158,10 +2366,8 @@
     const pBadge = document.getElementById("packingSheetBadge");
     if (sBadge) sBadge.textContent = "0 Stock ISBNs";
     if (pBadge) pBadge.textContent = "0 Packing Rows";
-    const st1 = document.getElementById("stockFileStatus");
-    if (st1) st1.textContent = "Stock Master cleared.";
-    const st2 = document.getElementById("packingFileStatus");
-    if (st2) st2.textContent = "Packing Sheet cleared.";
+    const st = document.getElementById("fileUploadStatus");
+    if (st) st.textContent = "Stock Master & Packing Sheet cleared.";
   }
 
   let _audioCtx = null;
@@ -2185,9 +2391,7 @@
   }
   function esc_(v) { return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
   function scanTargetChanged() {
-    const sel = document.getElementById("scanTarget");
-    if (!sel) return;
-    const t = sel.value;
+    const t = document.getElementById("scanTarget").value;
     const hud = document.getElementById("boxCamHud");
     if (hud) hud.textContent = t === "isbn" ? "ISBN Check" : "QC Box";
   }
@@ -2272,28 +2476,15 @@
         <td>${esc_(r.location)}</td><td>${esc_(r.restriction)}</td>
         <td>${esc_(r.wh02)}</td><td>${esc_(r.wh03)}</td><td><b>${esc_(r.totalStock)}</b></td>
         <td>${r.scanCount > 1 ? `<b style="color:#fbbf24;">⚠ ${r.scanCount}</b>` : r.scanCount}</td>
-        <td><input type="number" value="${esc_(r.manualStock)}" style="width:80px;padding:3px 5px;" onchange="editIsbnCheck('${r.code}','manualStock',this.value)" /></td>
-        <td><input type="text" value="${esc_(r.comment)}" style="min-width:140px;padding:3px 5px;" onchange="editIsbnCheck('${r.code}','comment',this.value)" /></td>
-        <td><button class="btn btn-danger btn-sm" onclick="deleteIsbnCheck('${r.code}')">✕</button></td>
-        <td><button class="btn btn-secondary btn-sm" onclick="editIsbnCheck('${r.code}','manualStock',prompt('Manual Stock:', r.manualStock || ''))">E</button></td>
-        <td><button class="btn btn-secondary btn-sm" onclick="editIsbnCheck('${r.code}','comment',prompt('Comment:', r.comment || ''))">C</button></td>
+        <td><input type="number" value="${esc_(r.manualStock)}" style="width:80px;padding:3px 5px;" onchange="isbnChkEdit('${r.code}','manualStock',this.value)" /></td>
+        <td><input type="text" value="${esc_(r.comment)}" style="min-width:140px;padding:3px 5px;" onchange="isbnChkEdit('${r.code}','comment',this.value)" /></td>
+        <td><button class="btn btn-danger btn-sm" onclick="isbnChkDelete('${r.code}')">✕</button></td>
       </tr>`).join("");
   }
-  function editIsbnCheck(code, field, value) {
-    const r = isbnCheckList.find(x => x.code === code);
-    if (!r) return;
-    if (field === "comment") r.comment = cleanStr(value || "");
-    else r.manualStock = value;
-    r.lastAt = Date.now();
-    renderIsbnCheck();
-  }
-  function deleteIsbnCheck(code) {
+  function isbnChkEdit(code, f, v) { const r = isbnCheckList.find(x => x.code === code); if (r) { r[f] = f === "comment" ? cleanStr(v) : v; r.lastAt = Date.now(); } }
+  function isbnChkDelete(code) {
     const i = isbnCheckList.findIndex(x => x.code === code);
-    if (i >= 0) {
-      isbnCheckList.splice(i, 1);
-      isbnChkRecent.delete(code);
-      renderIsbnCheck();
-    }
+    if (i >= 0) { isbnCheckList.splice(i, 1); isbnChkRecent.delete(code); renderIsbnCheck(); }
   }
   function clearIsbnCheck() { if (isbnCheckList.length && !confirm("Saari ISBN Check list hatani hai?")) return; isbnCheckList.length = 0; renderIsbnCheck(); }
   function exportIsbnCheckCsv() {
@@ -2486,7 +2677,7 @@
   }
 
   function renderCheckedBoxesTable() {
-    const badge = document.getElementById("checkedBoxesBadge") || document.getElementById("qcBoxesBadge");
+    const badge = document.getElementById("checkedBoxesBadge");
     if (badge) badge.textContent = `${checkedBoxesList.length} Checked Boxes`;
     const tb = document.getElementById("checkedBoxesBody");
     if (!tb) return;
@@ -2504,19 +2695,8 @@
         <td>${r.stockMaster}</td>
         <td>${r.qcStatus}${r.remark ? ` — ${r.remark}` : ""}</td>
         <td><button class="btn btn-secondary btn-sm" onclick="editCheckedBox(${idx})">Edit</button></td>
-        <td><button class="btn btn-danger btn-sm" onclick="deleteCheckedBox(${idx})">✕</button></td>
       </tr>
     `).join("");
-  }
-
-  function deleteCheckedBox(idx) {
-    const r = checkedBoxesList[idx];
-    if (!r) return;
-    if (!confirm(`Box ${r.boxSeries} ko list se hatana hai?`)) return;
-    checkedBoxesList.splice(idx, 1);
-    const badge = document.getElementById("checkedBoxesBadge");
-    if (badge) badge.textContent = `${checkedBoxesList.length} Checked Boxes`;
-    renderCheckedBoxesTable();
   }
 
   function editCheckedBox(idx) {
@@ -2559,7 +2739,7 @@
         body: JSON.stringify({ items, replace_existing: true })
       });
       const data = await res.json();
-      const st = document.getElementById("stockFileStatus") || document.getElementById("fileUploadStatus");
+      const st = document.getElementById("fileUploadStatus");
       if (st) st.textContent = `Final stock uploaded: ${data.loaded} ISBNs (v${data.version}).`;
     } catch (err) {
       alert("Final stock upload error: " + err.message);
@@ -2594,8 +2774,7 @@
     }
   }
 
-  // Auto-sync disabled — user will manually sync via "Sync Now" button when needed.
-  // setInterval(syncWarehouseNow, 5000);
+  setInterval(syncWarehouseNow, 5000);
 
   async function toggleBoxCamera() {
     const wrap = document.getElementById("boxCamWrap");
@@ -2646,55 +2825,6 @@
     }
   }
 
-  async function toggleIsbnCamera() {
-    const wrap = document.getElementById("isbnCamWrap");
-    const vid = document.getElementById("isbnCamVideo");
-    const torchBtn = document.getElementById("isbnTorchBtn");
-    if (boxCamStream) {
-      if (boxCamRaf) cancelAnimationFrame(boxCamRaf);
-      boxCamStream.getTracks().forEach(t => t.stop());
-      boxCamStream = null;
-      boxTorchState = false;
-      if (torchBtn) torchBtn.disabled = true;
-      if (wrap) wrap.classList.add("hidden");
-      return;
-    }
-    try { boxCamStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, advanced: [{ focusMode: "continuous" }] }
-    }); } catch (e) { alert("Camera nahi khula: " + e.message + " (HTTPS ya localhost chahiye, permission allow karein)"); return; }
-    if (vid) vid.srcObject = boxCamStream;
-    if (wrap) wrap.classList.remove("hidden");
-    scanTargetChanged();
-    const track = boxCamStream.getVideoTracks()[0];
-    const caps = track && track.getCapabilities ? track.getCapabilities() : {};
-    if (torchBtn) torchBtn.disabled = !caps.torch;
-
-    if ("BarcodeDetector" in window) {
-      const det = new BarcodeDetector({ formats: ["ean_13", "ean_8", "code_128", "code_39", "upc_a", "upc_e"] });
-      const loop = async () => {
-        if (!boxCamStream) return;
-        try {
-          if (vid && vid.readyState >= 2) {
-            const codes = await det.detect(vid);
-            await new Promise(r => setTimeout(r, 90));   // ~10 fps: battery + CPU bachao
-            for (const c of codes) {
-              const valid = isValidFullBookCode(c.rawValue);
-              if (valid) {
-                onCamCode(valid);
-                break;
-              }
-            }
-          }
-        } catch (_) {}
-        boxCamRaf = requestAnimationFrame(loop);
-      };
-      boxCamRaf = requestAnimationFrame(loop);
-    } else {
-      const m = document.getElementById("isbnChkMsg");
-      if (m) m.textContent = "Is browser me camera barcode detect nahi hota (Chrome Android use karein) — scanner gun/manual input kaam karega.";
-    }
-  }
-
   async function toggleBoxTorch() {
     if (!boxCamStream) return;
     const track = boxCamStream.getVideoTracks()[0];
@@ -2704,54 +2834,8 @@
     }
   }
 
-  async function toggleIsbnTorch() {
-    if (!boxCamStream) return;
-    const track = boxCamStream.getVideoTracks()[0];
-    if (track && track.applyConstraints) {
-      boxTorchState = !boxTorchState;
-      await track.applyConstraints({ advanced: [{ torch: boxTorchState }] });
-    }
-  }
-
-  async function extStatus() {
-    try {
-      const r = await fetch(`${API_BASE}/admin/ext-status?browser=chrome`);
-      const d = await r.json();
-      document.getElementById("extStatusLine").textContent = `Status: ${d.status}`;
-      document.getElementById("extAdminPill").textContent = d.active ? "ON" : "OFF";
-      document.getElementById("extAdminPill").className = "pill " + (d.active ? "pill-ok" : "");
-      const toggleBtn = document.getElementById("extToggleBtn");
-      if (toggleBtn) {
-        toggleBtn.textContent = d.active ? "🟢 Turn OFF" : "🔴 Turn ON";
-        toggleBtn.className = "btn " + (d.active ? "btn-warning btn-sm" : "btn-success btn-sm");
-        toggleBtn.disabled = false;
-      }
-    } catch(e) {
-      document.getElementById("extStatusLine").textContent = "Status: check failed";
-      console.error("Extension status error:", e);
-    }
-  }
-
-  async function extToggle() {
-    try {
-      const r = await fetch(`${API_BASE}/admin/ext-toggle`, {
-        method: "POST",
-        body: new FormData({
-          browser: "chrome",
-          admin_key: "asswc"
-        })
-      });
-      const d = await r.json();
-      if (d.ok) {
-        extStatus();
-      } else {
-        alert(`❌ ${d.error || d.message || "Toggle failed"}`);
-      }
-    } catch(e) {
-      alert("Error: " + (e && e.message ? e.message : String(e)));
-    }
-  }
-
+  updateAllCounters();
+  resumeJobPolling();
   renderActiveBoxCard();
   renderIsbnCheck();
   renderResultsTable();
@@ -2759,6 +2843,115 @@ bootSession();
   cloudFillForm();
   cloudStart();
   refreshDiskLine();
+</script>
+<script>
+/* v47: Label Change tab + refresh-proof auto-save (IndexedDB; 90k rows localStorage me nahi aate) */
+const L = { sheet: new Map(), done: [], box: null, scans: [], last: {} };
+const $l = id => document.getElementById(id);
+function xlsxOut(rows, name, type) {
+  if (!rows.length) return alert("List khali hai.");
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Data");
+  XLSX.writeFile(wb, `${name}.${type}`, { bookType: type });
+}
+function labelOpen() {
+  const s = cleanStr($l("lcSeries").value).toUpperCase();
+  const rows = (packingRowsBySeries.get(s) || []).map(x => ({ series: s, oldCode: x.scanIsbn, newCode: x.labelCode || "",
+    qty: x.qty, caseQty: x.caseQty, person: x.packingPerson, weight: x.weight, location: x.location, title: x.fnskuTitle }));
+  L.box = rows.length ? { series: s, rows } : null; L.scans = []; L.last = {};
+  labelRender(!rows.length ? "Box Series nahi mila. Pehle Packing Sheet upload karein."
+    : rows.some(r => r.newCode) ? "Naya label scan karein" : "⚠ Label Change column khali hai. Packing Sheet dobara upload karein.");
+}
+function labelScan(raw) {
+  const code = isValidFullBookCode(raw); $l("lcScan").value = "";
+  if (!L.box) return labelRender("Pehle Box Series open karein");
+  if (!code) return scanFeedback("bad");
+  if (Date.now() - (L.last[code] || 0) < 3000) return;
+  L.last[code] = Date.now();
+  const ok = L.box.rows.some(r => r.newCode === code);
+  L.scans.push({ code, ok });
+  const r = L.box.rows[0], extra = L.scans.length > Math.min(r.caseQty, r.qty || r.caseQty);
+  scanFeedback(ok && !extra ? "ok" : "bad");
+  labelRender(extra ? "⚠ EXTRA scan" : ok ? `MATCHED: ${code}` : `MISMATCH: ${code}`);
+}
+function labelOk() {
+  if (!L.box) return;
+  const r = L.box.rows[0], good = L.scans.filter(x => x.ok).length;
+  const pass = good === r.caseQty && L.scans.length === good && ["lcT", "lcW", "lcD"].every(i => $l(i).checked);
+  L.done = [{ boxSeries: r.series, title: r.title, oldCode: L.box.rows.map(x => x.oldCode).join(" / "),
+    labelChange: L.box.rows.map(x => x.newCode).join(" / "), scanned: L.scans.map(x => x.code).join(" / "),
+    qty: r.qty, caseQty: r.caseQty, matched: good, status: pass ? "OK" : "CHECK", remark: $l("lcRemark").value }, ...L.done.filter(x => x.boxSeries !== r.series)];
+  L.box = null; L.scans = []; $l("lcRemark").value = ""; ["lcT", "lcW", "lcD"].forEach(i => $l(i).checked = false);
+  labelRender("Box list me add ho gaya");
+}
+function labelRender(msg) {
+  if (msg !== undefined) $l("lcMsg").textContent = msg;
+  const r = L.box?.rows[0];
+  $l("lcCard").innerHTML = !r ? "" : `<b>${esc_(r.series)}</b> ${esc_(r.title)} • Case ${r.caseQty} • Qty ${r.qty} • ${esc_(r.weight)} • ${esc_(r.location)} • ${esc_(r.person)}<br>`
+    + L.box.rows.map(x => `Old: <b>${esc_(x.oldCode)}</b> → Label Change: <b style="color:#4ade80">${esc_(x.newCode || "(khali)")}</b>`).join("<br>");
+  $l("lcScans").innerHTML = L.scans.map((s, i) => `<span class="pill">${s.ok ? "✅" : "❌"} ${esc_(s.code)} <a href="#" onclick="L.scans.splice(${i},1);L.last={};labelRender();return false">✕</a></span>`).join(" ");
+  $l("lcBody").innerHTML = L.done.map((d, i) => `<tr><td>${esc_(d.boxSeries)}</td><td>${esc_(d.oldCode)}</td><td>${esc_(d.labelChange)}</td><td>${esc_(d.scanned)}</td><td>${d.matched}/${d.caseQty}</td><td>${esc_(d.status)}</td><td>${esc_(d.remark)}</td>
+    <td><button class="btn btn-sm" onclick="labelEdit(${i})">✎</button><button class="btn btn-danger btn-sm" onclick="if(confirm('Delete?')){L.done.splice(${i},1);labelRender()}">✕</button></td></tr>`).join("");
+}
+function labelEdit(i) { const v = prompt("Remark", L.done[i].remark); if (v !== null) { L.done[i].remark = v; labelRender(); } }
+
+/* checked boxes: edit button */
+const _renderBoxes = renderCheckedBoxesTable;
+renderCheckedBoxesTable = function () {
+  _renderBoxes();
+  [...$l("checkedBoxesBody").rows].forEach((tr, i) => {
+    const b = document.createElement("button"); b.className = "btn btn-sm"; b.textContent = "✎";
+    b.onclick = () => { const v = prompt("Remark", checkedBoxesList[i].remark || ""); if (v !== null) { checkedBoxesList[i] = { ...checkedBoxesList[i], remark: v }; renderCheckedBoxesTable(); } };
+    tr.lastElementChild.appendChild(b);
+  });
+};
+
+/* camera: Label tab me wahi chhota panel */
+const _camCode = onCamCode, _switch = switchTab, _camHome = $l("boxCamWrap").parentNode, _camNext = $l("boxCamWrap").nextSibling;
+$l("scanTarget").add(new Option("Label Change", "label"));
+onCamCode = code => $l("scanTarget").value === "label" ? labelScan(code) : _camCode(code);
+switchTab = function (id, btn) {
+  _switch(id, btn);
+  if (id === "labelTab") { $l("lcCam").appendChild($l("boxCamWrap")); $l("scanTarget").value = "label"; }
+  else { _camHome.insertBefore($l("boxCamWrap"), _camNext); if ($l("scanTarget").value === "label") $l("scanTarget").value = "qc"; }
+};
+
+/* auto-save */
+(function () {
+  if (!window.indexedDB) return;
+  const stores = {
+    stock: [() => stockMasterMap, m => m.forEach((v, k) => stockMasterMap.set(k, v))],
+    packing: [() => packingRowsBySeries, m => m.forEach((v, k) => packingRowsBySeries.set(k, v))],
+    boxes: [() => checkedBoxesList, a => checkedBoxesList.push(...a)],
+    isbnchk: [() => isbnCheckList, a => isbnCheckList.push(...a)],
+    label: [() => ({ sheet: L.sheet, done: L.done }), o => Object.assign(L, o)],
+  };
+  const seen = {};
+  const sig = k => {
+    if (k === "stock" || k === "packing") { const m = stores[k][0](), f = m.values().next().value; return [m.size, f]; }
+    if (k === "label") return [L.sheet, JSON.stringify(L.done)];
+    return [JSON.stringify(stores[k][0]())];
+  };
+  const req = indexedDB.open("wh_autosave", 1);
+  req.onupgradeneeded = () => req.result.createObjectStore("kv");
+  req.onsuccess = () => {
+    const db = req.result; let left = Object.keys(stores).length;
+    const save = () => { for (const k in stores) { const s = sig(k); if (seen[k] && s.every((v, i) => v === seen[k][i])) continue;
+      const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(stores[k][0](), k);
+      tx.oncomplete = () => seen[k] = s; tx.onerror = () => console.warn("auto-save fail", k); } };
+    for (const k in stores) {
+      const g = db.transaction("kv").objectStore("kv").get(k);
+      g.onsuccess = () => {
+        const cur = stores[k][0](), empty = k === "label" ? !L.sheet.size && !L.done.length : !(cur.size || cur.length);
+        if (g.result && empty) stores[k][1](g.result);
+        if (--left) return;
+        renderCheckedBoxesTable(); renderIsbnCheck(); labelRender();
+        if (stockMasterMap.size) $l("stockCountBadge").textContent = `${stockMasterMap.size.toLocaleString()} Stock ISBNs`;
+        if (packingRowsBySeries.size) $l("packingSheetBadge").textContent = `${packingRowsBySeries.size} Boxes (saved)`;
+        setInterval(save, 1000); addEventListener("pagehide", save);
+      };
+    }
+  };
+})();
 </script>
 </body>
 </html>

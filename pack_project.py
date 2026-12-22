@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parent
 SKIP_DIRS = {"__pycache__", ".git", ".venv", "venv", "node_modules", ".idea", ".vscode"}
 SKIP_PREFIX = ("bot_profile", "profile_", "chrome_profile")
 SKIP_FILES = {".env"}                      # secrets never go in the zip
-DATA_FILES = {"sync_state.json", "progress_checkpoint.json"}
+DATA_FILES = {"sync_state.json", "progress_checkpoint.json", "activity_log.jsonl"}
+SKIP_FILES |= {"settings.json"}          # proxy list / admin settings (secrets)
 with_data = "--with-data" in sys.argv
 
 out = ROOT / f"warehouse_project_{time.strftime('%Y%m%d_%H%M')}.zip"
@@ -21,6 +22,8 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             continue
         rel = f.relative_to(ROOT)
         if any(part in SKIP_DIRS or part.startswith(SKIP_PREFIX) for part in rel.parts):
+            continue
+        if f.name.startswith("progress_checkpoint_") and not with_data:
             continue
         if f.name in SKIP_FILES or (f.name in DATA_FILES and not with_data):
             continue

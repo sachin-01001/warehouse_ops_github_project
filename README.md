@@ -7,7 +7,6 @@ Files: `server.py` (API) · `worker.py` (scraping) · `index.html` (UI) · `goog
 1. `pip install -r requirements.txt` aur `python -m playwright install chromium`
 2. `python server.py` (ya apna `start_helper.bat`)
 3. Browser me **http://localhost:8000/** kholein.
-4. **Server ON/OFF Button:** UI ke top header mein ab Server ka status live dikhta hai (`⚡ Server: ON/OFF`). **⏹ Server OFF** dabane par backend ka `/shutdown` endpoint call hokar server safety ke sath completely close ho jata hai (system resource free karne aur system slow hone se bachane ke liye). Server ON karne ke liye `start_helper.bat` use karein.
 
 ## Folder size (500 MB+) kyun badhta hai
 Har run ka Chromium cache `bot_profile_v33_*` folder me jama hota tha. Ab:
@@ -44,7 +43,52 @@ Sync hota hai: Users, Extracted Rows, Stock Master, Packing Sheet, Box QC. Har 5
 - **OK (Add Box to List)** ke baad box details hat jate hain, "➕ New Box Open" aata hai.
 - **ISBN Stock Check (bina box series)**: Stock Master se pura data, Manual Stock + Comment, delete, duplicate scan count, alag CSV export. QC Box export alag.
 - **Google Script**: `Code.gs` me naya collection `isbnchk` juda hai — **Code.gs dobara paste karke "New version" deploy karein**, warna ISBN Check cloud sync nahi hoga (baki sab chalta rahega).
-- CAPTCHA / "I am human" bypass extension support **nahi** hai — Amazon ka security control hai, auto-click nahi kiya ja sakta.
-- CAPTCHA aane par run pause hota hai aur UI par warning dikhta hai. Browser mein **khud manually tick karein ("I am human")** — solve hone ke baad working **apne-aap resume** ho jayegi (OK button ki zaroorat nahi).
-- Firefox bhi persistent profile (`bot_profile_v33_firefox_*`) use karta hai — session/cookies/CAPTCHA-clearance reuse hote hain, jisse CAPTCHA kam aata hai.
-- Speed ke liye Turbo + HTTP-first use karein.
+- Amazon "I am human" auto-tick / CAPTCHA extension support **nahi** hai; CAPTCHA aane par run pause hota hai, aap solve karke "OK — Resume" dabate hain. Speed ke liye Turbo + HTTP-first use karein.
+
+## Update (Binding slider + Top-N organic results)
+- **Binding slider**: Amazon ka format selector ab slider/carousel hai. `reveal_binding_slider()` slider ko next-arrow se aage scroll karta hai, aur `discover_binding_candidates()` slider cards, purane `#tmmSwatches` aur page ke embedded twister JSON — teeno se Hardcover/Paperback/Board Book links nikalta hai.
+- **Top-N search**: sirf organic results gine jate hain. Sponsored cards aur beech me aane wali horizontal (carousel) books skip hoti hain, aur ginti top-N poore hone tak chalti rehti hai. HTTP-first search bhi yahi filter use karta hai.
+- Note: yeh Amazon ke live pages par maine test nahi kiya (fixture HTML par test hua). Agar Amazon ka layout phir badle to `_BINDING_ITEM_SELECTORS` aur `_SPONSORED_SEL` (worker.py) me selector badal sakte hain.
+
+- **Amazon.com Deliver-to ZIP**: `worker.py` me `US_DELIVERY_ZIP = "10001"` hard-coded hai. amazon.com par har mode (ISBN/Link/Title/Top Search) se pehle ZIP set hota hai taaki USD price/availability usi location ki aaye. Dusra ZIP chahiye to sirf yeh constant badlo. amazon.com par HTTP-first band rehta hai (browser flow use hota hai).
+
+## Update v42
+- **Top 1-100** ab Extractor tab me Top-N ke side me (alag tab hata diya).
+- **Proxy rotation + multi-user jobs + Admin controls** (Admin tab: Live Jobs Monitor, Proxy & Limits, Activity Log). Optional `.env` me `ADMIN_TOKEN`.
+- **BLUEPRINT.md** = poora project structure/blueprint. Kisi bhi AI ko yahi file do — wo wahin se aage kaam karega. Har update ke baad isme CHANGELOG update hota hai.
+
+## Update v42.1
+- **Buy box na ho** tab bhi price/binding pick hoti hai: format/slider card ki price, "New from / other sellers" price, embedded price, last me MRP. Binding "Format: Paperback" ya details ("Paperback : 320 pages") se.
+
+
+## Update v43
+- Top-N me har binding milte hi table me aati hai. Sirf English books.
+- Stop ab beech me bhi kaam karta hai; atakne par **Refresh & Restart** dabayein. Update ke baad server band karke dobara chalayein.
+
+
+## Update v43.1
+- Large Print books har section me skip. Paperback/Hardcover na hon to Kindle.
+
+
+## Update v43.2
+- US ZIP field (default 10001). Horizontal shelves sirf Box Set/Collection title search par skip.
+
+
+## Update v44
+- Buttons: Pause, Resume, Restart, Hard Refresh, Server OFF. Browser launch auto-recovery. Selector fallbacks.
+
+
+## Update v45
+- Optional Parallel Matrix, Working Source column, auto cache cleanup, Hard Refresh se Top-N continue.
+
+
+## Update v46
+- Job controls top header me, Admin ⚙️ icon se. Working Source filter. Task List me PDF.
+
+
+## Update v47
+- Label Change tab, refresh-proof auto-save, box edit, ISBN Check XLSX.
+
+
+## Update v47.1
+- Label Change alag sheet nahi leta, Packing Sheet se chalta hai.

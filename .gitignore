@@ -1,0 +1,13 @@
+# secrets / local data - GitHub par kabhi nahi
+.env
+bot_profile*/
+progress_checkpoint.json
+sync_state.json
+*.zip
+__pycache__/
+.venv/
+venv/
+private/
+settings.json
+activity_log.jsonl
+progress_checkpoint_*.json

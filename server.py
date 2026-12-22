@@ -4,16 +4,15 @@ import io
 import json
 import time
 import random
-import shutil
-import subprocess
 import threading
+import uuid
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 from urllib.parse import quote_plus, urlparse, urljoin, parse_qs, urlencode, urlunparse
 
 from bs4 import BeautifulSoup
 from fastapi.responses import FileResponse
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
+from fastapi import Request, FastAPI, UploadFile, File, Form, HTTPException, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -52,6 +51,8 @@ class ExtractRequest(BaseModel):
     mode: str
     items: List[Dict[str, Any]]
     marketplace: str = "amazon.in"
+    allow_parallel: bool = False
+    us_zip: str = "10001"
     max_pages: int = 1
     headless: bool = False
     browser: str = "edge"
@@ -59,12 +60,113 @@ class ExtractRequest(BaseModel):
     concurrency: int = 1
     turbo: bool = False
     http_first: Optional[bool] = None
-    proxy: Optional[str] = None
-    proxy_rotate: bool = False
+    user_id: str = "anon"
 
 
 class VisibilityRequest(BaseModel):
     headless: bool
+    job_id: Optional[str] = None
+    user_id: Optional[str] = None
+
+
+class AdminSettings(BaseModel):
+    proxy_enabled: Optional[bool] = None
+    proxies: Optional[str] = None
+    rotate_every: Optional[int] = None
+    rotate_on_fail: Optional[bool] = None
+    max_parallel: Optional[int] = None
+    max_items_per_job: Optional[int] = None
+
+
+# ---------------- ADMIN TOKEN + ACTIVITY LOG + JOB MANAGER ----------------
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()      # optional: set in .env to protect /admin/* endpoints
+ACTIVITY_FILE = "activity_log.jsonl"
+_ACT_LOCK = threading.Lock()
+JOB_COND = threading.Condition()
+ACTIVE_SLOTS: set = set()
+
+
+def require_admin(x_admin_token: Optional[str]):
+    if ADMIN_TOKEN and (x_admin_token or "") != ADMIN_TOKEN:
+        raise HTTPException(status_code=401, detail="Admin token galat/missing (.env ADMIN_TOKEN).")
+
+
+def log_activity(user: str, action: str, detail: str = ""):
+    try:
+        with _ACT_LOCK:
+            with open(ACTIVITY_FILE, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"t": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "user": user, "action": action, "detail": detail}, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def _find_job(job_id: Optional[str] = None, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    if job_id and job_id in W.JOBS:
+        return W.JOBS[job_id]
+    cands = [j for j in W.JOBS.values() if (not user_id or j["user"] == user_id)]
+    return max(cands, key=lambda j: j["created"]) if cands else None
+
+
+def _job_summary(j: Dict[str, Any]) -> Dict[str, Any]:
+    st = j["state"]
+    return {
+        "job_id": j["id"], "user": j["user"], "mode": j.get("mode", ""), "marketplace": j.get("marketplace", ""),
+        "running": bool(st.get("running")), "queued": bool(st.get("queued")),
+        "completed": st.get("completed", 0), "total": st.get("total", 0), "rows": st.get("extracted_rows", 0),
+        "status": st.get("status_msg", ""), "captcha_paused": bool(st.get("captcha_paused")),
+        "proxy": st.get("proxy", ""), "slot": j.get("slot"),
+        "created": j["created"], "finished": j.get("finished"),
+    }
+
+
+def _prune_jobs(keep_finished: int = 15):
+    done = sorted([j for j in W.JOBS.values() if j.get("finished")], key=lambda j: j["finished"])
+    for j in done[:-keep_finished] if len(done) > keep_finished else []:
+        W.JOBS.pop(j["id"], None)
+
+
+def _job_thread(job_id: str, req: "ExtractRequest"):
+    job = W.JOBS[job_id]
+    st = job["state"]
+    W._tl.job_id = job_id
+    W._tl.working_source = f"{req.mode} | {req.browser} | {req.marketplace}"
+    W._tl.stop_event = job.setdefault("stop_event", threading.Event())
+    W._tl.us_zip = req.us_zip
+    W._tl.user = job["user"]
+    W._tl.speed = 0.35 if req.turbo else 1.0
+    W._tl.http_first = bool(req.http_first) if req.http_first is not None else W.HTTP_FIRST_DEFAULT
+    slot = None
+    try:
+        with JOB_COND:
+            while True:
+                if st.get("stop_requested"):
+                    st.update(running=False, queued=False, status_msg="⏹ Queue me hi stop kiya gaya.")
+                    return
+                max_par = int(W.load_settings().get("max_parallel") or 1)
+                if len(ACTIVE_SLOTS) < max_par:
+                    slot = next(i for i in range(max_par + len(ACTIVE_SLOTS) + 1) if i not in ACTIVE_SLOTS)
+                    ACTIVE_SLOTS.add(slot)
+                    break
+                ahead = sum(1 for j in W.JOBS.values() if j["state"].get("queued") and j["created"] < job["created"])
+                st.update(status_msg=f"⏳ Queue me hain (aapse pehle {ahead} job, {len(ACTIVE_SLOTS)} chal rahe hain)...")
+                JOB_COND.wait(2)
+        W._tl.slot = slot
+        job["slot"] = slot
+        job["started"] = time.time()
+        st.update(queued=False)
+        log_activity(job["user"], "job_start", f"{req.mode} {req.marketplace} items={len(req.items)} slot={slot}")
+        run_extraction_worker(req.mode, req.items, req.marketplace, req.max_pages, req.headless, req.browser, req.selected_fields)
+    except Exception as e:
+        st.update(last_error=str(e), status_msg=f"Error: {e}")
+    finally:
+        with JOB_COND:
+            if slot is not None:
+                ACTIVE_SLOTS.discard(slot)
+            JOB_COND.notify_all()
+        st.update(running=False, queued=False)
+        job["finished"] = time.time()
+        log_activity(job["user"], "job_end", f"rows={st.get('extracted_rows', 0)} done={st.get('completed', 0)}/{st.get('total', 0)}")
+        _prune_jobs()
 
 
 @app.get("/")
@@ -83,7 +185,7 @@ def maintenance_disk():
 
 @app.post("/maintenance/clean-cache")
 def maintenance_clean_cache():
-    if PROGRESS_STATE.get("running"):
+    if any(j["state"].get("running") for j in W.JOBS.values()):
         raise HTTPException(status_code=409, detail="Extraction chal raha hai — khatam hone ke baad clean karein.")
     return {**clean_profile_cache(), **disk_report()}
 
@@ -102,72 +204,237 @@ def health():
     return {"status": "ok", "version": "v41+universal", "browser": "edge/firefox/chromium", "chrome_ready": sync_playwright is not None}
 
 
-@app.post("/shutdown")
-def shutdown_server():
-    """Frontend se Server OFF dabane par uvicorn process ko band karein."""
-    def _die():
-        time.sleep(0.6)
-        os._exit(0)
-    threading.Thread(target=_die, daemon=True).start()
-    return {"ok": True, "shutting_down": True, "message": "Server band ho raha hai..."}
-
-
 @app.post("/browser/visibility")
 def set_browser_visibility(req: VisibilityRequest):
+    j = _find_job(req.job_id, req.user_id)
+    st = j["state"] if j else W._DEFAULT_STATE
     with PROGRESS_LOCK:
-        PROGRESS_STATE["headless"] = bool(req.headless)
-        PROGRESS_STATE["visibility_toggle_requested"] = True
+        st["headless"] = bool(req.headless)
+        st["visibility_toggle_requested"] = True
     return {"ok": True, "headless": bool(req.headless)}
 
 
 @app.post("/extract/resume-captcha")
-def resume_after_captcha():
+def resume_after_captcha(job_id: Optional[str] = None, user_id: Optional[str] = None):
+    j = _find_job(job_id, user_id)
+    st = j["state"] if j else W._DEFAULT_STATE
     with PROGRESS_LOCK:
-        PROGRESS_STATE["captcha_confirmed_resume"] = True
-        PROGRESS_STATE["captcha_paused"] = False
-        PROGRESS_STATE["status_msg"] = "✅ OK clicked — resuming working..."
+        for target in {id(st): st, id(W._DEFAULT_STATE): W._DEFAULT_STATE}.values():   # default = Top-1-100 worker thread
+            target["captcha_confirmed_resume"] = True
+            target["captcha_paused"] = False
+            target["status_msg"] = "✅ OK clicked — resuming working..."
     return {"ok": True, "resumed": True}
 
 
 @app.post("/extract/start")
 def start_extraction(req: ExtractRequest):
-    # Allow any marketplace so vendor/publisher links (Goodreads, Scholastic, Simon & Schuster, etc.)
-    # can be extracted via the generic book-page parser in worker.py.
-    if not req.marketplace or not isinstance(req.marketplace, str):
-        req.marketplace = "amazon.in"
-    with PROGRESS_LOCK:
-        if PROGRESS_STATE["running"]:
-            raise HTTPException(status_code=409, detail="Extraction already running")
-    W.SPEED_FACTOR = 0.35 if req.turbo else 1.0
-    W.HTTP_FIRST = bool(req.http_first) if req.http_first is not None else W.HTTP_FIRST_DEFAULT
-    t = threading.Thread(
-        target=run_extraction_worker,
-        args=(req.mode, req.items, req.marketplace, req.max_pages, req.headless, req.browser, req.selected_fields, req.proxy, req.proxy_rotate),
-        daemon=True,
-    )
-    t.start()
-    return {"started": True, "marketplace": req.marketplace, "total": len(req.items)}
+    if req.marketplace not in ("amazon.in", "amazon.com"):
+        raise HTTPException(status_code=400, detail="Marketplace must be amazon.in or amazon.com")
+    user = re.sub(r"[^A-Za-z0-9_-]", "", req.user_id or "") or "anon"
+    with JOB_COND:
+        for j in ([] if req.allow_parallel else W.JOBS.values()):
+            if j["user"] == user and not j.get("finished") and not j["state"].get("stop_requested"):
+                raise HTTPException(status_code=409, detail=f"'{user}' ka ek job already chal raha/queue me hai. Pehle usse khatam ya stop karein.")
+    job_id = uuid.uuid4().hex[:8]
+    st = W._new_state()
+    st.update(running=True, queued=True, total=len(req.items), status_msg="⏳ Job queue me add hua...", headless=bool(req.headless))
+    W.JOBS[job_id] = {"id": job_id, "user": user, "state": st, "created": time.time(), "mode": req.mode, "marketplace": req.marketplace}
+    threading.Thread(target=_job_thread, args=(job_id, req), daemon=True).start()
+    log_activity(user, "job_queued", f"{req.mode} {req.marketplace} items={len(req.items)}")
+    return {"started": True, "job_id": job_id, "marketplace": req.marketplace, "total": len(req.items)}
 
 
 @app.get("/extract/progress")
-def get_progress():
+def get_progress(job_id: Optional[str] = None, user_id: Optional[str] = None):
+    j = _find_job(job_id, user_id)
     with PROGRESS_LOCK:
-        return dict(PROGRESS_STATE)
+        if not j:
+            return dict(W._DEFAULT_STATE)
+        return {**j["state"], "job_id": j["id"]}
+
+
+def _set_paused(job_id, user_id, value):
+    j = _find_job(job_id, user_id)
+    if not j or j.get("finished"):
+        return {"ok": False, "detail": "Koi active job nahi."}
+    j["state"].update(paused=value, status_msg="⏸ Paused" if value else "▶ Resume ho gaya")
+    return {"ok": True}
+
+
+@app.post("/extract/pause")
+def pause_job(job_id: Optional[str] = None, user_id: Optional[str] = None):
+    return _set_paused(job_id, user_id, True)
+
+
+@app.post("/extract/resume")
+def resume_job(job_id: Optional[str] = None, user_id: Optional[str] = None):
+    return _set_paused(job_id, user_id, False)
+
+
+@app.post("/shutdown")
+def shutdown_server(request: Request):
+    origin = urlparse(request.headers.get("origin") or "").hostname
+    local = ("127.0.0.1", "localhost", "::1")
+    if not request.client or request.client.host not in local or (request.headers.get("origin") and origin not in local):
+        raise HTTPException(status_code=403, detail="Server sirf isi laptop se band ho sakta hai.")
+    for j in list(W.JOBS.values()):
+        if not j.get("finished"):
+            j["state"]["stop_requested"] = True
+            j.setdefault("stop_event", threading.Event()).set()
+
+    def _exit():
+        end = time.time() + 15
+        while time.time() < end and any(not j.get("finished") for j in list(W.JOBS.values())):
+            time.sleep(0.5)
+        os._exit(0)
+
+    threading.Timer(1.0, _exit).start()
+    return {"ok": True}
+
+
+@app.post("/extract/stop")
+def stop_my_job(job_id: Optional[str] = None, user_id: Optional[str] = None):
+    j = _find_job(job_id, user_id)
+    if not j or j.get("finished"):
+        return {"ok": False, "detail": "Koi active job nahi."}
+    j["state"]["stop_requested"] = True
+    j.setdefault("stop_event", threading.Event()).set()
+    log_activity(j["user"], "job_stop_by_user", j["id"])
+    with JOB_COND:
+        JOB_COND.notify_all()
+    return {"ok": True}
 
 
 @app.get("/checkpoint")
-def get_checkpoint():
-    if os.path.exists(CHECKPOINT_FILE):
-        with open(CHECKPOINT_FILE, "r", encoding="utf-8") as f:
+def get_checkpoint(user: str = ""):
+    path = W.checkpoint_path(user)
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
             return {"rows": json.load(f)}
     return {"rows": []}
 
 
 @app.delete("/checkpoint")
-def clear_checkpoint():
-    if os.path.exists(CHECKPOINT_FILE):
-        os.remove(CHECKPOINT_FILE)
+def clear_checkpoint(user: str = ""):
+    path = W.checkpoint_path(user)
+    if os.path.exists(path):
+        os.remove(path)
     return {"cleared": True}
+
+
+# ---------------- ADMIN API ----------------
+def _mask_proxy(line: str) -> str:
+    return re.sub(r"(://[^:/@]+:)[^@]+(@)", r"\1***\2", line) if "@" in line else (
+        re.sub(r"^([^:]+:\d+:[^:]+):.+$", r"\1:***", line))
+
+
+@app.get("/admin/settings")
+def admin_get_settings(x_admin_token: Optional[str] = Header(None)):
+    require_admin(x_admin_token)
+    cfg = W.load_settings()
+    return {**cfg, "proxies": "\n".join(_mask_proxy(x) for x in cfg["proxies"]), "proxy_count": len(cfg["proxies"]),
+            "token_required": bool(ADMIN_TOKEN), "active_slots": sorted(ACTIVE_SLOTS)}
+
+
+@app.post("/admin/settings")
+def admin_set_settings(body: AdminSettings, x_admin_token: Optional[str] = Header(None), x_user: Optional[str] = Header(None)):
+    require_admin(x_admin_token)
+    cur = W.load_settings()
+    data = body.dict(exclude_none=True)
+    if "proxies" in data:
+        masked_to_orig = {_mask_proxy(x): x for x in cur["proxies"]}
+        lines = [ln.strip() for ln in data["proxies"].splitlines()]
+        data["proxies"] = [masked_to_orig.get(ln, ln) for ln in lines if ln]
+    cfg = W.save_settings(data)
+    with JOB_COND:
+        JOB_COND.notify_all()
+    log_activity(x_user or "admin", "settings_changed", f"proxy={cfg['proxy_enabled']} n={len(cfg['proxies'])} parallel={cfg['max_parallel']} rotate={cfg['rotate_every']}")
+    return {"ok": True, "proxy_count": len(cfg["proxies"])}
+
+
+@app.post("/admin/proxy/test")
+def admin_test_proxies(x_admin_token: Optional[str] = Header(None)):
+    require_admin(x_admin_token)
+    import concurrent.futures as cf
+    cfg = W.load_settings()
+    pool = [(raw, W.parse_proxy(raw)) for raw in cfg["proxies"]]
+
+    def _t(item):
+        raw, px = item
+        lab = _mask_proxy(raw)
+        if not px:
+            return {"proxy": lab, "ok": False, "detail": "format galat"}
+        t0 = time.time()
+        try:
+            r = W.httpx.get("https://api.ipify.org", proxy=W.proxy_url(px), timeout=12) if W.httpx else None
+            if r is not None and r.status_code == 200:
+                return {"proxy": lab, "ok": True, "ip": r.text.strip(), "ms": int((time.time() - t0) * 1000)}
+            W.mark_proxy_bad(px)
+            return {"proxy": lab, "ok": False, "detail": f"HTTP {getattr(r, 'status_code', '?')}"}
+        except Exception as e:
+            W.mark_proxy_bad(px)
+            return {"proxy": lab, "ok": False, "detail": str(e)[:120]}
+
+    with cf.ThreadPoolExecutor(max_workers=6) as ex:
+        return {"results": list(ex.map(_t, pool))}
+
+
+@app.get("/admin/jobs")
+def admin_jobs(x_admin_token: Optional[str] = Header(None)):
+    require_admin(x_admin_token)
+    jobs = sorted((_job_summary(j) for j in W.JOBS.values()), key=lambda x: x["created"], reverse=True)
+    return {"jobs": jobs, "active_slots": sorted(ACTIVE_SLOTS), "max_parallel": W.load_settings()["max_parallel"]}
+
+
+@app.post("/admin/jobs/{job_id}/stop")
+def admin_stop_job(job_id: str, x_admin_token: Optional[str] = Header(None), x_user: Optional[str] = Header(None)):
+    require_admin(x_admin_token)
+    j = W.JOBS.get(job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Job nahi mila")
+    j["state"]["stop_requested"] = True
+    j.setdefault("stop_event", threading.Event()).set()
+    with JOB_COND:
+        JOB_COND.notify_all()
+    log_activity(x_user or "admin", "job_stop_by_admin", f"{job_id} ({j['user']})")
+    return {"ok": True}
+
+
+@app.post("/admin/jobs/stop-all")
+def admin_stop_all(x_admin_token: Optional[str] = Header(None), x_user: Optional[str] = Header(None)):
+    require_admin(x_admin_token)
+    n = 0
+    for j in W.JOBS.values():
+        if not j.get("finished"):
+            j["state"]["stop_requested"] = True
+            j.setdefault("stop_event", threading.Event()).set()
+            n += 1
+    with JOB_COND:
+        JOB_COND.notify_all()
+    log_activity(x_user or "admin", "stop_all_jobs", str(n))
+    return {"ok": True, "stopped": n}
+
+
+@app.get("/admin/activity")
+def admin_activity(limit: int = 200, x_admin_token: Optional[str] = Header(None)):
+    require_admin(x_admin_token)
+    rows: List[Dict[str, Any]] = []
+    if os.path.exists(ACTIVITY_FILE):
+        with open(ACTIVITY_FILE, "r", encoding="utf-8") as f:
+            for ln in f.readlines()[-max(1, min(2000, limit)):]:
+                try:
+                    rows.append(json.loads(ln))
+                except Exception:
+                    pass
+    return {"rows": rows[::-1]}
+
+
+@app.delete("/admin/activity")
+def admin_clear_activity(x_admin_token: Optional[str] = Header(None)):
+    require_admin(x_admin_token)
+    if os.path.exists(ACTIVITY_FILE):
+        os.remove(ACTIVITY_FILE)
+    return {"ok": True}
 
 
 @app.post("/pdf/extract-entries")
@@ -305,6 +572,7 @@ class Top100Request(BaseModel):
     browser: str = "edge"
     headless: bool = False
     limit: int = 100
+    us_zip: str = "10001"
 
 
 def scrape_bestseller_books_for_site(page, marketplace: str, limit: int = 100) -> List[Dict[str, Any]]:
@@ -315,6 +583,8 @@ def scrape_bestseller_books_for_site(page, marketplace: str, limit: int = 100) -
         f"{base_domain}/gp/bestsellers/books/ref=zg_bs_pg_2?ie=UTF8&pg=2",
     ]
     book_urls: List[str] = []
+    if marketplace == "amazon.com" and safe_goto_url(page, base_domain):
+        W.ensure_us_location(page, marketplace)
     for u in bestseller_urls:
         if len(book_urls) >= limit:
             break
@@ -338,29 +608,33 @@ def scrape_bestseller_books_for_site(page, marketplace: str, limit: int = 100) -
             continue
         html_now = page.content()
         parsed = parse_product_page_dom(html_now, bu, marketplace, f"Top-{limit}")
-        if not parsed:
+        if parsed and not is_english(parsed):
             continue
-        b_low = (parsed.get("binding") or "").lower()
-        if not ("hardcover" in b_low or "paperback" in b_low):
-            soup_p = BeautifulSoup(html_now, "lxml")
-            for sw in soup_p.select("#tmmSwatches .swatchElement a[href*='/dp/']"):
-                sw_txt = clean_str(sw.parent.get_text(" ", strip=True) if sw.parent else "").lower()
-                if "paperback" in sw_txt or "hardcover" in sw_txt:
-                    alt_url = urljoin(base_domain, sw["href"]).split("?")[0]
-                    if safe_goto_url(page, alt_url):
-                        parsed_alt = parse_product_page_dom(page.content(), alt_url, marketplace, f"Top-{limit}")
-                        if parsed_alt and ("hardcover" in (parsed_alt.get("binding") or "").lower() or "paperback" in (parsed_alt.get("binding") or "").lower()):
-                            parsed = parsed_alt
-                            b_low = (parsed.get("binding") or "").lower()
-                            break
-        if "hardcover" in b_low or "paperback" in b_low:
-            if not parsed.get("sales_rank"):
-                parsed["sales_rank"] = str(idx)
-            collected.append(parsed)
+        cls = classify_binding_priority(parsed.get("binding", "")) if parsed else "skip"
+        found = parsed if cls == "priority" else None
+        cands = [] if found else discover_binding_candidates(html_now, base_domain)
+        for want in ("priority", "kindle"):   # pehle Paperback/Hardcover, warna Kindle
+            if found:
+                break
+            if cls == want:
+                found = parsed
+                break
+            for txt, alt in cands:
+                if classify_binding_priority(txt) != want or not safe_goto_url(page, alt.split("?")[0]):
+                    continue
+                p2 = parse_product_page_dom(page.content(), alt.split("?")[0], marketplace, f"Top-{limit}")
+                if p2 and is_english(p2) and classify_binding_priority(p2.get("binding", "")) == want:
+                    found = p2
+                    break
+        if found:
+            if not found.get("sales_rank"):
+                found["sales_rank"] = str(idx)
+            collected.append(found)
     return collected
 
 
-def run_top100_worker(browser_name: str = "edge", headless: bool = False, limit: int = 100):
+def run_top100_worker(browser_name: str = "edge", headless: bool = False, limit: int = 100, us_zip: str = "10001"):
+    W._tl.us_zip = us_zip
     with TOP100_LOCK:
         TOP100_PROGRESS.update({"running": True, "status_msg": "Starting Top 1-100 extraction...", "in_rows": [], "com_rows": []})
     try:
@@ -391,7 +665,7 @@ def start_top100(req: Top100Request):
             raise HTTPException(status_code=409, detail="Top 100 job already running")
     t = threading.Thread(
         target=run_top100_worker,
-        args=(req.browser, req.headless, max(1, min(100, req.limit))),
+        args=(req.browser, req.headless, max(1, min(100, req.limit)), req.us_zip),
         daemon=True,
     )
     t.start()
@@ -504,236 +778,7 @@ def sync_packing(since: int = 0):
         }
 
 
-# ---------------- Admin-authenticated manual PULL / PUSH (replacing auto-sync) ----------------
-class AdminKeyPayload(BaseModel):
-    admin_key: str
-
-
-def _require_admin(admin_key: str) -> bool:
-    return admin_key == "asswc"
-
-
-@app.post("/stock/push")
-def stock_push(payload: StockBulkPayload, admin_key: str = Form(...)):
-    """Manual PUSH: admin pushes stock to server. Requires admin key."""
-    if not _require_admin(admin_key):
-        raise HTTPException(status_code=401, detail="Admin access required")
-    return upload_stock_bulk(payload)
-
-
-@app.get("/stock/pull")
-def stock_pull(since: int = 0, admin_key: str = ""):
-    """Manual PULL: admin pulls stock changes from server. Requires admin key."""
-    if not _require_admin(admin_key):
-        raise HTTPException(status_code=401, detail="Admin access required")
-    return sync_stock(since=since)
-
-
-@app.post("/packing/pull")
-def packing_pull(admin_key: str = Form(...)):
-    """Manual PULL packing QC: admin pulls packing records from server."""
-    if not _require_admin(admin_key):
-        raise HTTPException(status_code=401, detail="Admin access required")
-    return sync_packing(since=0)
-
-
-# ---------------- Browser Extension: Auto-load from project folder (no file selection) ----------------
-
-PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-
-_EXT_SRC_DIRS = {
-    "chrome": os.path.join(PROJECT_DIR, "Extention", "chrome"),
-    "edge": os.path.join(PROJECT_DIR, "Extention", "Microsoft Edge"),
-    "firefox": os.path.join(PROJECT_DIR, "Extention", "firefox"),
-}
-
-
-def _ext_src_dir(browser: str) -> str:
-    """Return the project's Extention/<browser> source directory."""
-    return _EXT_SRC_DIRS.get((browser or "chrome").lower(), _EXT_SRC_DIRS["chrome"])
-
-
-@app.post("/admin/auto-load-extension")
-def admin_auto_load_extension(browser: str = Form("chrome"), admin_key: str = Form("")):
-    """Auto-load extension from project's Extention/<browser> folder into the browser. No file selection needed."""
-    if not _require_admin(admin_key):
-        raise HTTPException(status_code=401, detail="Admin access required")
-    browser = (browser or "chrome").lower()
-    src_dir = _ext_src_dir(browser)
-    if not os.path.isdir(src_dir):
-        return {"ok": False, "error": f"Extension folder not found: {src_dir}"}
-    manifest = os.path.join(src_dir, "manifest.json")
-    if not os.path.exists(manifest):
-        return {"ok": False, "error": f"manifest.json not found in {src_dir}"}
-    # Stage files to install dir (clean copy from project folder)
-    install_dir = _get_ext_install_dir(browser)
-    os.makedirs(install_dir, exist_ok=True)
-    # Stage files cleanly to install_dir (overwrite existing files)
-    for item in os.listdir(src_dir):
-        s = os.path.join(src_dir, item)
-        d = os.path.join(install_dir, item)
-        if os.path.isdir(s):
-            shutil.rmtree(d, ignore_errors=True)
-            shutil.copytree(s, d)
-        else:
-            shutil.copy2(s, d)
-    # Launch browser with extension loaded
-    launch_result = _launch_browser_with_extension(browser, install_dir)
-    return {
-        "ok": True,
-        "browser": browser,
-        "staged": install_dir,
-        "source": src_dir,
-        "launch": launch_result,
-    }
-
-
-@app.get("/admin/ext-status")
-def admin_ext_status(browser: str = "chrome"):
-    """Get extension status — checks if extension files are staged for the browser."""
-    browser = (browser or "chrome").lower()
-    ext_dir = _get_ext_install_dir(browser)
-    manifest = _find_manifest(ext_dir)
-    active = manifest is not None
-    return {
-        "ok": True,
-        "browser": browser,
-        "active": active,
-        "path": ext_dir,
-        "status": "extension_loaded" if active else "not_loaded",
-    }
-
-
-@app.post("/admin/ext-toggle")
-def admin_ext_toggle(browser: str = Form("chrome"), admin_key: str = Form("")):
-    """Toggle extension ON/OFF. ON: launch browser with extension loaded from project folder. OFF: mark inactive."""
-    if not _require_admin(admin_key):
-        raise HTTPException(status_code=401, detail="Admin access required")
-    browser = (browser or "chrome").lower()
-    src_dir = _ext_src_dir(browser)
-    install_dir = _get_ext_install_dir(browser)
-    os.makedirs(install_dir, exist_ok=True)
-    if os.path.exists(os.path.join(src_dir, "manifest.json")):
-        for item in os.listdir(src_dir):
-            s = os.path.join(src_dir, item)
-            d = os.path.join(install_dir, item)
-            if os.path.isdir(s):
-                shutil.rmtree(d, ignore_errors=True)
-                shutil.copytree(s, d)
-            else:
-                shutil.copy2(s, d)
-    manifest = _find_manifest(install_dir)
-    if not manifest:
-        return {
-            "ok": False,
-            "error": f"No extension files for {browser}. Source folder: {src_dir}",
-        }
-    launch_result = _launch_browser_with_extension(browser, install_dir)
-    active = bool(launch_result.get("ok", False))
-    return {
-        "ok": True,
-        "browser": browser,
-        "active": active,
-        "method": f"{browser}_load_extension",
-        "message": "Extension loaded into browser" if active else "Failed to load extension",
-        "launch": launch_result,
-    }
-
-
-def _get_ext_install_dir(browser: str) -> str:
-    """Return a base directory under which we stage the extension for the browser."""
-    base = os.path.join(os.path.expanduser("~"), ".cloude_web_scraper", "extensions", browser.lower())
-    os.makedirs(base, exist_ok=True)
-    return base
-
-
-def _find_manifest(ext_dir: str):
-    """Search for manifest.json at root, one level deep, or any nested depth."""
-    root_manifest = os.path.join(ext_dir, "manifest.json")
-    if os.path.exists(root_manifest):
-        return root_manifest
-    try:
-        for root, dirs, files in os.walk(ext_dir):
-            depth = root.replace(ext_dir, "").count(os.sep)
-            if depth >= 3:
-                continue
-            for f in files:
-                if f == "manifest.json":
-                    return os.path.join(root, f)
-    except Exception:
-        pass
-    return None
-
-
-def _launch_browser_with_extension(browser: str, ext_dir: str) -> dict:
-    """Launch Chrome/Firefox/Edge with --load-extension pointing at ext_dir."""
-    try:
-        if browser == "firefox":
-            manifest = os.path.join(ext_dir, "manifest.json")
-            if not os.path.exists(manifest):
-                return {"ok": False, "error": "manifest.json not found for Firefox"}
-            # Firefox does not support --load-extension for temporary add-ons in a
-            # normal launch, so we launch it with the profile's extensions folder.
-            # A sideloaded add-on can be installed at runtime via moz-extension,
-            # but the reliable, user-visible way is to launch Firefox with the
-            # add-on installed in the profile's `extensions` folder.
-            profile_dir = os.path.join(ext_dir, "profile")
-            os.makedirs(profile_dir, exist_ok=True)
-            ff_exe = shutil.which("firefox.exe") or shutil.which("firefox")
-            if not ff_exe:
-                for cand in (r"C:\Program Files\Mozilla Firefox\firefox.exe",
-                             r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe"):
-                    if os.path.exists(cand):
-                        ff_exe = cand
-                        break
-            if not ff_exe:
-                return {"ok": False, "error": "Firefox executable not found", "staged": ext_dir}
-            # Firefox needs the add-on as an unpacked (signed or temporarily
-            # signed) XPI/OR. `about:debugging` is the supported manual route;
-            # launching with -install-extension (Firefox 100+) is not a flag we
-            # rely on here, so we start a normal window and report the exact path.
-            subprocess.Popen(
-                [ff_exe, "-no-remote", f"--profile={profile_dir}"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
-            )
-            return {
-                "ok": True,
-                "method": "firefox_launch",
-                "exe": ff_exe,
-                "path": ext_dir,
-                "profile": profile_dir,
-                "message": "Firefox launched. Install the add-on via about:debugging -> Load Temporary Add-on and point it at the extension folder.",
-            }
-
-        exe_candidates = {
-            "chrome": [
-                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-            ],
-            "edge": [
-                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-            ],
-        }.get(browser, [])
-
-        exe = next((p for p in exe_candidates if os.path.exists(p)), None)
-        if not exe:
-            return {"ok": False, "error": f"{browser} executable not found", "staged": ext_dir}
-
-        profile_dir = os.path.join(ext_dir, "profile")
-        os.makedirs(profile_dir, exist_ok=True)
-
-        subprocess.Popen(
-            [exe, f"--load-extension={ext_dir}", f"--user-data-dir={profile_dir}", "--no-first-run"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
-        )
-        return {"ok": True, "method": f"{browser}_load_extension", "exe": exe, "path": ext_dir}
-    except Exception as e:
-        return {"ok": False, "error": str(e), "staged": ext_dir}
+@app.post("/files/large-upload")
 async def upload_large_sheet(file: UploadFile = File(...)):
     raw_bytes = await file.read()
     size_mb = round(len(raw_bytes) / (1024 * 1024), 2)
