@@ -380,7 +380,7 @@
           <div>
             <strong style="font-size:14.5px;">🌐 Search Marketplace (ISBN & Title+Author) — Direct Link Mode for Links</strong>
             <div style="font-size:12px;color:var(--muted);margin-top:3px;">
-              Priority: <b>Hardcover / Paperback / Board Book</b> (fallback <b>Kindle</b> only if none exist). Box set individual books included. Single tab enforced.
+              Priority: <b>Hardcover / Paperback / Board Book</b> — Kindle aur Large Print nahi. Box set ke andar ki books sirf Title+Author me. Single tab enforced.
             </div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
@@ -435,7 +435,6 @@
               <input type="checkbox" id="turboChk" style="width:auto;" /> 🚀 Turbo (tez: kam wait, images off, ISBN direct)
             </label>
             <label style="display:flex;align-items:center;gap:6px;margin:0 0 0 8px;font-size:12.5px;color:#93c5fd;cursor:pointer;" title="ISBN pehle seedhe HTTP se; block/CAPTCHA aaye to khud browser par fallback">
-              <input type="checkbox" id="httpFirstChk" style="width:auto;" /> ⚡ HTTP-first (ISBN, browser fallback)
             </label>
             <label>🇺🇸 US ZIP <input id="usZip" inputmode="numeric" maxlength="5" placeholder="10001" style="width:90px;" /></label>
           </div>
@@ -503,22 +502,18 @@
 
           <div class="card">
             <div class="card-header">
-              <h3>2️⃣ Link Working (Direct Link • Box Set Books & Priority Bindings)</h3>
+              <h3>2️⃣ Link Working (Fixed Sources)</h3>
               <span id="linkCountBadge" class="pill">0 Links</span>
             </div>
             <div class="source-box-row">
               <label>📌 Source:</label>
-              <input type="text" id="linkSourceInput" placeholder="Kaam kis se mila — blank chhod sakte hain" />
+              <select id="linkSourceSelect" onchange="pickLinkSource()"><option value="">-- Source chunein --</option></select>
             </div>
-            <div class="source-box-row">
-              <label>📄 Pages Box:</label>
-              <input type="number" id="linkPageCountInput" value="1" min="1" max="25" style="max-width:110px;" />
-              <span style="font-size:12px;color:var(--muted);">Jitna number dalenge utne pages ki books & bindings khulengi</span>
-            </div>
-            <textarea id="linkTextarea" rows="3" placeholder="Links paste karein (one per line)..." oninput="updateAllCounters()"></textarea>
+            <div id="linkSourceInfo" style="font-size:12px;color:var(--muted);">List se source chunein, phir Run dabayein.</div>
+            <input type="hidden" id="linkSourceInput" /><input type="hidden" id="linkPageCountInput" value="1" />
+            <textarea id="linkTextarea" style="display:none;"></textarea>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
-              <button class="btn btn-success" onclick="runLinkWorking()">▶ Run Link Extraction (Direct URL)</button>
-              <button class="btn btn-danger btn-sm" onclick="document.getElementById('linkTextarea').value='';updateAllCounters()">Clear</button>
+              <button class="btn btn-success" onclick="runLinkWorking()">▶ Run</button>
             </div>
           </div>
         </div>
@@ -612,19 +607,7 @@
           <div id="mxStatus"></div>
         </details>
 
-        <div class="card" id="top100Card">
-          <div class="card-header">
-            <h3>6️⃣ 🏆 Amazon Top 1–100 Sales Rank (Hardcover & Paperback)</h3>
-            <span id="top100StatusPill" class="pill pill-warn">Status: Idle</span>
-          </div>
-          <p style="font-size:12.5px;color:var(--muted);margin-top:0;">
-            Ek click me <b>amazon.in</b> aur <b>amazon.com</b> ke Top 1–100 books (sirf <b>Hardcover</b> & <b>Paperback</b>) — Excel me <b>2 alag sheets</b>.
-          </p>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;">
-            <button class="btn btn-success" onclick="runTop100Books()">▶ Run Top 1-100 (.in + .com)</button>
-            <button class="btn btn-secondary" onclick="exportTop100Excel()">📥 Export 2-Sheet Excel (.xlsx)</button>
-          </div>
-        </div>
+        
         </div>
 
         <div class="card">
@@ -826,7 +809,6 @@
           <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:12px;font-size:13px;">
             <strong>Section Access:</strong>
             <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permExtractor" checked /> Book Extractor</label>
-            <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permTop100" checked /> Top 1-100 (Extractor card)</label>
             <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permWarehouse" checked /> Stock & Box QC</label>
             <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="permAdmin" /> Admin Panel</label>
           </div>
@@ -955,8 +937,8 @@
   const API_BASE = "http://localhost:8000";
 
   const DEFAULT_USERS = [
-    { id: "admin", passHash: "MTIzNDU2Nzg=", role: "ADMIN", active: true, perms: { extractor: true, top100: true, warehouse: true, admin: true } },
-    { id: "packer1", passHash: "MTIzNDU2Nzg=", role: "PACKER", active: true, perms: { extractor: false, top100: false, warehouse: true, admin: false } }
+    { id: "admin", passHash: "MTIzNDU2Nzg=", role: "ADMIN", active: true, perms: { extractor: true, warehouse: true, admin: true } },
+    { id: "packer1", passHash: "MTIzNDU2Nzg=", role: "PACKER", active: true, perms: { extractor: false, warehouse: true, admin: false } }
   ];
 
   let backgroundBrowserEnabled = localStorage.getItem("wh_headless_v33") === "true";
@@ -1020,8 +1002,8 @@
     document.getElementById("appShell").classList.remove("hidden");
     document.getElementById("userBadge").textContent = `${user.role} • ${user.id}`;
     const perms = user.perms || (user.role === "ADMIN"
-      ? { extractor: true, top100: true, warehouse: true, admin: true }
-      : { extractor: false, top100: false, warehouse: true, admin: false });
+      ? { extractor: true, warehouse: true, admin: true }
+      : { extractor: false, warehouse: true, admin: false });
     const tabMap = [
       { id: "extractorTab", ok: !!perms.extractor },
       { id: "warehouseTab", ok: !!perms.warehouse },
@@ -1033,8 +1015,6 @@
     tabMap.forEach((t, idx) => {
       if (navBtns[idx]) navBtns[idx].classList.toggle("hidden", !t.ok);
     });
-    const t100 = document.getElementById("top100Card");
-    if (t100) t100.classList.toggle("hidden", !perms.top100);
     const firstAllowed = tabMap.find(t => t.ok);
     if (firstAllowed && navBtns.length) {
       const firstIdx = tabMap.indexOf(firstAllowed);
@@ -1063,7 +1043,6 @@ checkHelper(false);
   function getPermChecksFromForm() {
     return {
       extractor: !!document.getElementById("permExtractor")?.checked,
-      top100: !!document.getElementById("permTop100")?.checked,
       warehouse: !!document.getElementById("permWarehouse")?.checked,
       admin: !!document.getElementById("permAdmin")?.checked,
     };
@@ -1103,10 +1082,9 @@ checkHelper(false);
     const tb = document.getElementById("adminUsersBody");
     if (!tb) return;
     tb.innerHTML = getUsers().map(u => {
-      const p = u.perms || (u.role === "ADMIN" ? { extractor: true, top100: true, warehouse: true, admin: true } : { extractor: false, top100: false, warehouse: true, admin: false });
+      const p = u.perms || (u.role === "ADMIN" ? { extractor: true, warehouse: true, admin: true } : { extractor: false, warehouse: true, admin: false });
       const secList = [
         p.extractor ? "Extractor" : "",
-        p.top100 ? "Top 1-100" : "",
         p.warehouse ? "Stock/QC" : "",
         p.admin ? "Admin" : "",
       ].filter(Boolean).join(", ") || "None";
@@ -1493,6 +1471,11 @@ checkHelper(false);
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       const rest = last.items.slice(done);
       if (rest.length && st.done_books) rest[0] = { ...rest[0], start_book: st.done_books + 1 };
+      // jo books ho chuki unke ASIN bhejo, taaki list dobara shuru se na chale
+      if (rest.length) {
+        const done_ids = extractedRows.map(r => ((r.url || "").match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/) || [])[1]).filter(Boolean);
+        rest[0] = { ...rest[0], skip_asins: [...new Set(done_ids)].join(",") };
+      }
       await triggerBackendExtract(last.mode, rest, last.maxPages, true);
     } catch (e) { alert("Server jawab nahi de raha. start.bat dobara chalayein."); }
   }
@@ -1556,17 +1539,11 @@ checkHelper(false);
       // Har item jo bhi ON working handle kar sake us par chalega (ISBN kisi bhi section me use ho sakta hai)
       if (it.kind === "isbn") {
         if (onI) out.push({ mode: "isbn", query: it.query, source: it.source });
-        else if (onTop) out.push({ mode: "top_search", query: it.query, source: it.source, top_n: topN });
-        else if (onTitle_(onT)) out.push({ mode: "title_author", query: it.query, source: it.source });
-        else if (onL) out.push({ mode: "isbn", query: it.query, source: it.source });
       } else if (it.kind === "link") {
         if (onL) out.push({ mode: "link", query: it.query, source: it.source, max_pages: pages });
-        else if (onTop) out.push({ mode: "top_search", query: it.query, source: it.source, top_n: topN });
-        else if (onI || onT) out.push({ mode: "link", query: it.query, source: it.source, max_pages: pages });
       } else if (it.kind === "title") {
         if (onTop) out.push({ mode: "top_search", query: it.query, source: it.source, top_n: topN });
         else if (onT) out.push({ mode: "title_author", query: it.query, source: it.source });
-        else if (onI || onL) out.push({ mode: "title_author", query: it.query, source: it.source });
       }
     }
     return out;
@@ -1939,11 +1916,27 @@ checkHelper(false);
     triggerBackendExtract("isbn", isbns.map(q => ({ mode: "isbn", query: q, source: src })), 1);
   }
 
+  let LINK_SOURCES = [];
+  async function loadLinkSources() {
+    try { LINK_SOURCES = await (await fetch(`${API_BASE}/link-sources`)).json(); } catch (e) { return setTimeout(loadLinkSources, 3000); }
+    const sel = document.getElementById("linkSourceSelect");
+    LINK_SOURCES.forEach((s, i) => sel.add(new Option(`${s.name} (${s.pages} page)`, i)));
+  }
+  function pickLinkSource() {
+    const s = LINK_SOURCES[document.getElementById("linkSourceSelect").value];
+    document.getElementById("linkTextarea").value = s ? s.url : "";
+    document.getElementById("linkSourceInput").value = s ? s.name : "";
+    document.getElementById("linkPageCountInput").value = s ? s.pages : 1;
+    document.getElementById("linkSourceInfo").textContent = s ? `${s.pages} page • ${s.url}` : "List se source chunein, phir Run dabayein.";
+    updateAllCounters();
+  }
+  window.addEventListener("load", loadLinkSources);
+
   function runLinkWorking() {
     const src = cleanStr(document.getElementById("linkSourceInput").value);
     const maxPages = parseInt(document.getElementById("linkPageCountInput").value || "1", 10) || 1;
     const links = getLinkList();
-    if (!links.length) return alert("Links paste karein.");
+    if (!links.length) return alert("Dropdown se source chunein.");
     triggerBackendExtract("link", links.map(q => ({ mode: "link", query: q, source: src, max_pages: maxPages })), maxPages);
   }
 
@@ -2171,46 +2164,7 @@ checkHelper(false);
     try { await fetch(`${API_BASE}/checkpoint?user=${encodeURIComponent(curUserId())}`, { method: "DELETE" }); } catch (e) {}
   }
 
-    let top100InRows = [], top100ComRows = [], top100Poll = null;
-
-  async function runTop100Books() {
-    const ok = await checkHelper(false);
-    if (!ok) return alert("Local server offline hai!");
-    const resp = await fetch(`${API_BASE}/top100/start`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ browser: selectedBrowser, headless: backgroundBrowserEnabled, limit: 100, us_zip: usZip() }),
-    });
-    if (!resp.ok) return alert((await resp.json()).detail || "Top 100 start failed");
-    if (top100Poll) clearInterval(top100Poll);
-    top100Poll = setInterval(async () => {
-      try {
-        const st = await (await fetch(`${API_BASE}/top100/progress`)).json();
-        document.getElementById("top100StatusPill").textContent = st.status_msg || "Running...";
-        top100InRows = st.in_rows || [];
-        top100ComRows = st.com_rows || [];
-        if (!st.running) {
-          clearInterval(top100Poll);
-          top100Poll = null;
-        }
-      } catch (e) {}
-    }, 1500);
-  }
-
-  function exportTop100Excel() {
-    if (!top100InRows.length && !top100ComRows.length) return alert("Pehle Top 1-100 run karein.");
-    const headers = ["ISBN-13", "ISBN-10", "Title", "Author", "Publisher", "Pub Date", "Binding", "Sales Rank", "Currency", "Price", "Weight", "URL"];
-    const toSheet = (rows) => XLSX.utils.aoa_to_sheet([
-      headers,
-      ...rows.map(r => [r.isbn13, r.isbn10, r.title, r.author, r.publisher, r.pub_date, r.binding, r.sales_rank, r.currency, r.price, r.weight, r.url])
-    ]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, toSheet(top100InRows), "amazon.in");
-    XLSX.utils.book_append_sheet(wb, toSheet(top100ComRows), "amazon.com");
-    XLSX.writeFile(wb, `amazon_top100_books_${new Date().toISOString().slice(0,10)}.xlsx`);
-  }
-
-  let stockMap = {};
+    let stockMap = {};
   let scanOk = 0, scanReject = 0;
 
   const stockMasterMap = new Map();

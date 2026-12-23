@@ -3,7 +3,7 @@
 > **Kisi bhi AI ke liye:** is file ko poora padho, phir seedha kaam shuru karo. Purani kahani / chat share karne ki zaroorat nahi.
 > **Rule (har update ke baad):** (1) neeche "CHANGELOG" me nayi entry sabse upar jodo, (2) jo bhi file/endpoint/setting badli use is file ke related section me update karo, (3) `Version` badlo, (4) `README.md` me sirf user-facing note jodo. Is file ko purana mat rehne do.
 
-- **Version:** v47.1 (2026-12-22)
+- **Version:** v51 (2026-12-23)
 - **Owner language:** Hinglish (Hindi in Roman script). UI text aur user se baat isi me; code comments English/Hinglish mix.
 - **Stack:** Python 3.10+ / FastAPI + Playwright (backend, `localhost:8000`), single-file `index.html` frontend (vanilla JS, no build step), optional Google Apps Script cloud sync.
 - **Run:** `start.bat` (Windows; venv + packages + Playwright browsers + server + opens browser). UI: `http://localhost:8000/`.
@@ -19,6 +19,8 @@
 ## 2. File map (root = project folder)
 | File | Role |
 |---|---|
+| `link_sources.py` | Link Working ke 11 fixed sources. |
+| `link_binding.py` | SIRF Link Working: ASIN kholne ke baad binding switch + extract. |
 | `server.py` | FastAPI app: API endpoints, **job queue/manager**, admin API, activity log, Top-1-100 worker, stock/packing store, `/universal/parse`, PDF endpoints. Imports `worker` (`import worker as W`, `from worker import *`). |
 | `worker.py` | Scraping engine: Playwright launcher (+proxy), parsing, binding discovery, modes (isbn/link/title_author/top_search), HTTP-first path, captcha pause/resume, checkpoint, settings.json + proxy pool, per-job state proxy. |
 | `index.html` | Poora frontend (login, 3 tabs, all JS). Markers: `/* ==== CLOUD SYNC START/END ==== */`, sections `UNIVERSAL INPUT`, `ADMIN: jobs / proxy / activity`. |
@@ -42,10 +44,11 @@
 ### 3.2 Modes (per-item `mode` in `/extract/start` items)
 `isbn`, `link` (product/listing link, `max_pages`), `title_author`, `top_search` (`top_n`; query = title / ISBN / link). `run_extraction_worker` loop me `item_mode` branch.
 - **v43 rules**: Top search ek book ek tab, row turant add; sirf English books (sab sections).
+- **v48 order**: har binding page par language check → English ho tabhi data extract; warna agli binding.
 - **Top search**: sirf **organic** results — `organic_search_urls()` sponsored cards skip karta hai; horizontal shelves sirf box set/collection title par skip, ginti top_n tak chalti rehti hai. Phir har product ke saare Priority bindings.
 - **Bindings**: priority = Hardcover > Paperback > Board Book (Kindle sirf fallback; audio/large print/CD blocked). `discover_binding_candidates()` = purana `#tmmSwatches` + **naya slider/carousel** (`_BINDING_ITEM_SELECTORS`) + page ke embedded twister JSON (`dimensionValuesDisplayData`). `reveal_binding_slider(page)` next-arrow click/scroll karta hai. Selector badalna ho to yahin.
 - **Price/binding without buy box**: `parse_product_page_dom` pehle normal selectors (`#corePrice...`) try karta hai; khali ho to `price_fallback` / `binding_fallback` (upar changelog v42.1). Order badalna ho to wahi 2 functions.
-- **Box set**: `is_box_set_product` → `extract_box_set_individual_book_urls` → har book ke bindings.
+- **Box set** (Top N me band, v48.1): `is_box_set_product` → `extract_box_set_individual_book_urls` → har book ke bindings.
 - **amazon.com**: UI se ZIP (`us_zip`), default `US_DELIVERY_ZIP = "10001"`. `ensure_us_location()` har mode se pehle (per browser session ek baar). amazon.com par HTTP-first band (price ZIP par depend).
 - **HTTP-first** (opt-in checkbox / `HTTP_FIRST=1`): httpx se pehle try; koi bhi block/mismatch → browser fallback. `_http_row_ok` guard.
 - **Turbo**: `speed=0.35`, images/fonts/media block.
@@ -109,6 +112,15 @@
 `python -m py_compile server.py worker.py` • `python -c "import server"` • index.html JS: `node --check` on extracted script + DOM-id cross-check • mock job queue test (2 parallel, 3rd queued, stop) • UI smoke (Playwright): login → Top100 card Top-N ke side me → Admin tab settings save • fixtures: `discover_binding_candidates`, `organic_search_urls`.
 
 ## 9. CHANGELOG (naya upar)
+- **v51 (2026-12-23)** — Link Working binding switch: naya `link_binding.py` (format tiles `ref=tmm_*_swatch`, format area links, twister JSON, "more formats", click fallback). Kindle page ka data ab save nahi hota; sirf Hardcover/Paperback/Board book. "X Edition" (French/German...) listing par hi skip. Na mile to `link_debug/<asin>.html`. Baaki workings ka code nahi badla. Nakli Amazon page + server job test pass; live Amazon par nahi.
+- **v49 (2026-12-22)** — Link Working: fixed sources `link_sources.py` + dropdown (`/link-sources`), server doosre link reject karta hai. Sponsored skip, slider max 5 (loop par ruk jao), sirf Hardcover/Paperback/Board book, Kindle/box set nahi, HTTP mode nahi. Buy box price `buy_box_price_el`. Fake test, live nahi. PENDING: ISBN section changes (sab section review ke baad).
+- **v48.6 (2026-12-22)** — Bestseller loop fix: next page `pg=` (max 2), sirf grid items, same ASIN dobara nahi. Hard Refresh `skip_asins` bhejta hai. Fake test, live nahi.
+- **v48.5 (2026-12-22)** — Top N Amazon search me sirf book cards (`is_book_card`: format label). Non-book ginti me nahi. Fake-page test, live nahi.
+- **v48.4 (2026-12-22)** — Top N search URL normal browser jaisa: `&i=stripbooks` hataya. Live test nahi.
+- **v48.3 (2026-12-22)** — Top N = N English books. Non-English / duplicate book ginti me nahi, agli book wahi number leti hai; zarurat ho to search page 2-5. See all formats/editions nahi khulta. Fake-page test, live nahi.
+- **v48.2 (2026-12-22)** — Search card title me "Spanish/German/... Edition" ho to book nahi khulti (ginti me rehti hai). Binding page title/byline se bhi skip. Twister JSON sirf tab jab format selector khali ho. Fake-page test, live nahi.
+- **v48.1 (2026-12-22)** — Top N: sirf Top N books aur unki bindings. Box set ke andar ki books / page ke carousel links ab nahi khulte (`expand_box_set=False`). Baaki modes jaise the. Fake-page test, live nahi.
+- **v48 (2026-12-22)** — Speed: har binding par pehle language (`quick_page_language`, `skip_non_english`). Non-English binding turant skip, agli binding (Hardcover > Paperback > Board Book; Kindle fallback). Saari non-English to book skip (failed list me nahi). Non-English ISBN: search nahi, row nahi. ISBN/Link/Title/Top + HTTP-first + Top 1-100. Language na mile to row rakhte hain. Fake-page test, live Amazon par nahi.
 - **v47.1 (2026-12-22)** — Label Change ab Packing Sheet se hi (`labelCode`: header "Label Change", warna AA); alag upload hataya. Old = column E.
 - **v47 (2026-12-22)** — Label Change tab (`#labelTab`, object `L`; column "Label Change", warna AA). Auto-save IndexedDB `wh_autosave` (stock, packing, boxes, isbnchk, label). Box edit, ISBN Check XLSX. Label data cloud sync me nahi. Real browser/camera test nahi.
 - **v46 (2026-12-22)** — Header: `#jobBar` (marketplace, Pause/Resume/Restart/Stop, Hard Refresh, Server OFF); Admin tab ab top ⚙️ icon (`#adminIcon`). Results `#wsFilter` (table + export). Task List: add-row, PDF type, default open.
@@ -124,3 +136,11 @@
 - v41.1 (2026-12-20) — Warehouse: thin camera + beep/vibrate + scan delete + extra-scan flag; New Box after OK; separate ISBN Stock Check (+cloud collection `isbnchk`); Universal Run routing fix.
 - v41 — Universal Input, HTTP-first, Turbo, failed-items retry, cloud sync (Google Script), folder-size cleanup, `worker.py` split from user's v41 `server.py`.
 - Pre-v41 — user's own project (server.py v41 / index.html / README v39) was the base; first scratch build was discarded.
+
+## v50 (22 Dec 2026) — final rules (purane rules se takraye to yahi lagu)
+- ISBN: sirf top non-sponsored result; match na ho to usi page ki binding badlo; language filter nahi; Large Print nahi; warna Not Found.
+- Title+Author: sirf top 1 book, title/author match (80% shabd); Hardcover/Paperback/Board book, English; box set ho to andar ki books bhi; warna Not Found.
+- Link: sirf 11 fixed sources. Top N: sirf main search list, N English books, max 5 search pages.
+- Sab jagah: Kindle, HTTP fast mode, Large Print band. Ek book max 90 sec; page load 2 try; browser crash par restart.
+- Top 1-100 section hata diya.
+

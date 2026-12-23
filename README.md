@@ -92,3 +92,36 @@ Sync hota hai: Users, Extracted Rows, Stock Master, Packing Sheet, Box QC. Har 5
 
 ## Update v47.1
 - Label Change alag sheet nahi leta, Packing Sheet se chalta hai.
+
+
+## v48
+- Har binding par pehle language check hoti hai. English nahi to turant agli binding; koi English binding na ho to book skip.
+
+## v48.1
+- Top N ab sirf Top N books aur unki bindings ka data nikalta hai.
+\n## v48.2\n- Search list me "Spanish Edition" jaisi books ab khulti hi nahi.\n
+## v48.3
+- Top N me poori N English books li jati hain; dusri language wali ki jagah agli book.
+
+## v48.4
+- Top N search ab normal Amazon search jaisa (bina Books filter).
+
+## v48.5
+- Top N me sirf books (Paperback/Hardcover/Board book/Kindle wale results).
+
+## v48.6
+- Bestseller link par same section dobara chalne wali dikkat fix.
+
+## v51
+- Link Working: khuli book ke Hardcover / Paperback / Board book par switch karke data leta hai. Kindle data nahi. Kisi book me print binding na mile to `link_debug` folder me us page ka format hissa save hota hai.
+
+## v49
+- Link Working: dropdown se source chunein aur Run. Naye link `link_sources.py` me judte hain.
+
+## v50 (22 Dec 2026) — final rules (purane rules se takraye to yahi lagu)
+- ISBN: sirf top non-sponsored result; match na ho to usi page ki binding badlo; language filter nahi; Large Print nahi; warna Not Found.
+- Title+Author: sirf top 1 book, title/author match (80% shabd); Hardcover/Paperback/Board book, English; box set ho to andar ki books bhi; warna Not Found.
+- Link: sirf 11 fixed sources. Top N: sirf main search list, N English books, max 5 search pages.
+- Sab jagah: Kindle, HTTP fast mode, Large Print band. Ek book max 90 sec; page load 2 try; browser crash par restart.
+- Top 1-100 section hata diya.
+

@@ -33,6 +33,7 @@ try:
 except Exception:
     sync_playwright = None
 
+from link_sources import LINK_SOURCES, find_source
 import worker as W
 from worker import *  # noqa: F401,F403 (helpers, PROGRESS_STATE, run_extraction_worker ...)
 
@@ -226,10 +227,20 @@ def resume_after_captcha(job_id: Optional[str] = None, user_id: Optional[str] = 
     return {"ok": True, "resumed": True}
 
 
+@app.get("/link-sources")
+def link_sources():
+    return LINK_SOURCES
+
+
 @app.post("/extract/start")
 def start_extraction(req: ExtractRequest):
     if req.marketplace not in ("amazon.in", "amazon.com"):
         raise HTTPException(status_code=400, detail="Marketplace must be amazon.in or amazon.com")
+    links = [i for i in req.items if (i.get("mode") or req.mode) == "link"]
+    if any(not find_source(i.get("query", "")) for i in links):
+        raise HTTPException(status_code=400, detail="Link Working me sirf dropdown wale fixed sources chalte hain.")
+    if links and len(links) == len(req.items):
+        req.marketplace = "amazon.com"
     user = re.sub(r"[^A-Za-z0-9_-]", "", req.user_id or "") or "anon"
     with JOB_COND:
         for j in ([] if req.allow_parallel else W.JOBS.values()):
@@ -556,127 +567,6 @@ async def export_pdf_to_detailed_excel(file: UploadFile = File(...)):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="pdf_extracted_table.xlsx"'},
     )
-
-
-# ---------------- AMAZON TOP 1-100 SALES RANK BOOKS ----------------
-TOP100_PROGRESS: Dict[str, Any] = {
-    "running": False,
-    "status_msg": "Idle",
-    "in_rows": [],
-    "com_rows": [],
-}
-TOP100_LOCK = threading.Lock()
-
-
-class Top100Request(BaseModel):
-    browser: str = "edge"
-    headless: bool = False
-    limit: int = 100
-    us_zip: str = "10001"
-
-
-def scrape_bestseller_books_for_site(page, marketplace: str, limit: int = 100) -> List[Dict[str, Any]]:
-    base_domain = f"https://www.{marketplace}"
-    bestseller_urls = [
-        f"{base_domain}/gp/bestsellers/books",
-        f"{base_domain}/gp/bestsellers/books/ref=zg_bs_pg_1?ie=UTF8&pg=1",
-        f"{base_domain}/gp/bestsellers/books/ref=zg_bs_pg_2?ie=UTF8&pg=2",
-    ]
-    book_urls: List[str] = []
-    if marketplace == "amazon.com" and safe_goto_url(page, base_domain):
-        W.ensure_us_location(page, marketplace)
-    for u in bestseller_urls:
-        if len(book_urls) >= limit:
-            break
-        with TOP100_LOCK:
-            TOP100_PROGRESS["status_msg"] = f"Loading {marketplace} bestsellers ({len(book_urls)} found)..."
-        if safe_goto_url(page, u):
-            for _ in range(10):
-                page.mouse.wheel(0, 1500)
-                page.wait_for_timeout(500)
-            for bu in extract_book_urls_from_listing_html(page.content(), base_domain):
-                if bu not in book_urls:
-                    book_urls.append(bu)
-                if len(book_urls) >= limit:
-                    break
-
-    collected: List[Dict[str, Any]] = []
-    for idx, bu in enumerate(book_urls[:limit], start=1):
-        with TOP100_LOCK:
-            TOP100_PROGRESS["status_msg"] = f"{marketplace} Rank {idx}/{min(limit, len(book_urls))} (Matched: {len(collected)})..."
-        if not safe_goto_url(page, bu):
-            continue
-        html_now = page.content()
-        parsed = parse_product_page_dom(html_now, bu, marketplace, f"Top-{limit}")
-        if parsed and not is_english(parsed):
-            continue
-        cls = classify_binding_priority(parsed.get("binding", "")) if parsed else "skip"
-        found = parsed if cls == "priority" else None
-        cands = [] if found else discover_binding_candidates(html_now, base_domain)
-        for want in ("priority", "kindle"):   # pehle Paperback/Hardcover, warna Kindle
-            if found:
-                break
-            if cls == want:
-                found = parsed
-                break
-            for txt, alt in cands:
-                if classify_binding_priority(txt) != want or not safe_goto_url(page, alt.split("?")[0]):
-                    continue
-                p2 = parse_product_page_dom(page.content(), alt.split("?")[0], marketplace, f"Top-{limit}")
-                if p2 and is_english(p2) and classify_binding_priority(p2.get("binding", "")) == want:
-                    found = p2
-                    break
-        if found:
-            if not found.get("sales_rank"):
-                found["sales_rank"] = str(idx)
-            collected.append(found)
-    return collected
-
-
-def run_top100_worker(browser_name: str = "edge", headless: bool = False, limit: int = 100, us_zip: str = "10001"):
-    W._tl.us_zip = us_zip
-    with TOP100_LOCK:
-        TOP100_PROGRESS.update({"running": True, "status_msg": "Starting Top 1-100 extraction...", "in_rows": [], "com_rows": []})
-    try:
-        with sync_playwright() as p:
-            session, page, _ = launch_browser_session(p, browser_name, "top100", headless=headless)
-            force_single_tab(page)
-            in_rows = scrape_bestseller_books_for_site(page, "amazon.in", limit)
-            with TOP100_LOCK:
-                TOP100_PROGRESS["in_rows"] = in_rows
-            com_rows = scrape_bestseller_books_for_site(page, "amazon.com", limit)
-            with TOP100_LOCK:
-                TOP100_PROGRESS["com_rows"] = com_rows
-            close_browser_session(session)
-        with TOP100_LOCK:
-            TOP100_PROGRESS.update({
-                "running": False,
-                "status_msg": f"✅ Done — amazon.in: {len(in_rows)} rows, amazon.com: {len(com_rows)} rows.",
-            })
-    except Exception as e:
-        with TOP100_LOCK:
-            TOP100_PROGRESS.update({"running": False, "status_msg": f"Top 100 error: {e}"})
-
-
-@app.post("/top100/start")
-def start_top100(req: Top100Request):
-    with TOP100_LOCK:
-        if TOP100_PROGRESS["running"]:
-            raise HTTPException(status_code=409, detail="Top 100 job already running")
-    t = threading.Thread(
-        target=run_top100_worker,
-        args=(req.browser, req.headless, max(1, min(100, req.limit)), req.us_zip),
-        daemon=True,
-    )
-    t.start()
-    return {"started": True}
-
-
-@app.get("/top100/progress")
-def get_top100_progress():
-    with TOP100_LOCK:
-        return dict(TOP100_PROGRESS)
-
 
 
 STOCK_STORE: Dict[str, Dict[str, Any]] = {}

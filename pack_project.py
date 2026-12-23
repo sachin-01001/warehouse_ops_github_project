@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-SKIP_DIRS = {"__pycache__", ".git", ".venv", "venv", "node_modules", ".idea", ".vscode"}
+SKIP_DIRS = {"__pycache__", ".git", ".venv", "venv", "node_modules", ".idea", ".vscode", "link_debug"}
 SKIP_PREFIX = ("bot_profile", "profile_", "chrome_profile")
 SKIP_FILES = {".env"}                      # secrets never go in the zip
 DATA_FILES = {"sync_state.json", "progress_checkpoint.json", "activity_log.jsonl"}

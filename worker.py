@@ -14,6 +14,7 @@ from typing import List, Optional, Dict, Any, Tuple
 from urllib.parse import quote_plus, urlparse, urljoin, parse_qs, urlencode, urlunparse
 
 from bs4 import BeautifulSoup
+from link_sources import find_source
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -315,6 +316,7 @@ HTTP_FIRST = HTTP_FIRST_DEFAULT
 
 
 def _http_first_on() -> bool:
+    return False   # v50: HTTP fast mode band
     v = getattr(_tl, "http_first", None)
     return HTTP_FIRST if v is None else bool(v)
 HTTP_TIMEOUT = float(os.getenv("HTTP_TIMEOUT", "15"))
@@ -433,8 +435,10 @@ def discover_binding_candidates(html: str, base_domain: str) -> List[Tuple[str, 
             if inner:
                 add(txt, (inner.get("data-asin") or inner.get("data-defaultasin") or "").upper())
 
-    for asin, label in _twister_binding_map(html).items():
-        add(label, asin)
+    if not found and not getattr(_tl, "strict_english", False):
+        for asin, label in _twister_binding_map(html).items():
+            if not is_non_english_text(label):
+                add(label, asin)
     return found
 
 
@@ -521,7 +525,17 @@ def is_box_set_query(q: str) -> bool:
     return bool(re.search(r"\b(box(ed)?[\s\-]*set|collection|bundle|omnibus|books?\s+set|set\s+of\s+\d+)\b", q or "", re.I))
 
 
-def organic_search_urls(html: str, base_domain: str, n: int, skip_shelves: bool = False) -> List[str]:
+_BOOK_FORMAT_RE = re.compile(
+    r"(Paperback|Mass Market Paperback|Hardcover|Board book|Kindle( Edition)?|Library Binding|Spiral[- ]bound)", re.I)
+
+
+def is_book_card(card) -> bool:
+    """Search card par book format (Paperback/Hardcover/...) likha ho tabhi book. DVD/saman nahi."""
+    return any(_BOOK_FORMAT_RE.fullmatch(clean_str(e.get_text(" ", strip=True))) for e in card.select("a, span"))
+
+
+def organic_search_urls(html: str, base_domain: str, n: int, skip_shelves: bool = False,
+                        books_only: bool = False, skip_foreign: bool = True) -> List[str]:
     """Top-n non-sponsored product URLs, page order me. skip_shelves=True (box set / collection title):
     horizontal shelves chhod kar ginti aage; warna horizontal + vertical dono."""
     soup = BeautifulSoup(html or "", "lxml")
@@ -532,7 +546,10 @@ def organic_search_urls(html: str, base_domain: str, n: int, skip_shelves: bool 
     if not root.select_one("div[data-component-type='s-search-result']"):
         sel = "div[data-asin]:has(h2), .a-carousel-card"   # layout badla ho to
     out: List[str] = []
+    foreign = set()
     for card in root.select(sel):
+        if books_only and not is_book_card(card):
+            continue   # book nahi: ginti me bhi nahi
         if is_sponsored_or_carousel_card(card, skip_shelves):
             continue
         a = card.select_one("h2 a[href*='/dp/'], h2 a[href*='/gp/product/'], a[href*='/dp/']")
@@ -543,9 +560,12 @@ def organic_search_urls(html: str, base_domain: str, n: int, skip_shelves: bool 
             u = f"{base_domain}/dp/{asin}"
             if u not in out:
                 out.append(u)
-        if len(out) >= n:
+                _h = " ".join(h.get_text(" ", strip=True) for h in card.select("h2"))
+                if skip_foreign and (is_foreign_edition(_h) or re.search(r"large[\s\-]*(print|type)", _h, re.I)):
+                    foreign.add(u)
+        if len(out) - len(foreign) >= n:   # foreign edition ginti me nahi
             break
-    return out
+    return [u for u in out if u not in foreign]
 
 
 def http_extract_bindings(url: str, base_domain: str, marketplace: str, src: str, selected_fields):
@@ -557,19 +577,23 @@ def http_extract_bindings(url: str, base_domain: str, marketplace: str, src: str
     if not html:
         return None
     start_url = url.split("?")[0]
-    try:
-        first = parse_product_page_dom(html, start_url, marketplace, src)
-    except Exception:
-        return None
-    if not _http_row_ok(first) or is_box_set_product(first.get("title", ""), html):
-        return None
-    cls = classify_binding_priority(first.get("binding", ""))
-    if cls == "kindle":
-        return None
-    rows = [apply_selected_fields_to_row(first, selected_fields)] if cls == "priority" else []
+    rows = []
+    first_skipped = skip_non_english(html)
+    if not first_skipped:
+        try:
+            first = parse_product_page_dom(html, start_url, marketplace, src)
+        except Exception:
+            return None
+        if not _http_row_ok(first) or is_box_set_product(first.get("title", ""), html):
+            return None
+        cls = classify_binding_priority(first.get("binding", ""))
+        if cls == "kindle":
+            return None
+        if cls == "priority":
+            rows = [apply_selected_fields_to_row(first, selected_fields)]
     seen = {start_url}
     prio_urls = []
-    for txt, full in discover_binding_candidates(html, base_domain):
+    for txt, full in sorted(discover_binding_candidates(html, base_domain), key=lambda c: _binding_rank(c[0])):
         full = full.split("?")[0]
         if classify_binding_priority(txt) != "priority":
             continue
@@ -580,6 +604,8 @@ def http_extract_bindings(url: str, base_domain: str, marketplace: str, src: str
         h2 = http_fetch_html(u)
         if not h2:
             return None
+        if skip_non_english(h2):
+            continue
         try:
             parsed = parse_product_page_dom(h2, u, marketplace, src)
         except Exception:
@@ -587,7 +613,9 @@ def http_extract_bindings(url: str, base_domain: str, marketplace: str, src: str
         if not _http_row_ok(parsed):
             return None
         rows.append(apply_selected_fields_to_row(parsed, selected_fields))
-    return rows or None
+    if not rows and first_skipped and not prio_urls:
+        return None   # koi aur binding HTTP page me nahi dikhi -> browser se dekho
+    return rows   # [] = saari binding non-English -> book skip
 
 
 def http_search_top_urls(search_url: str, base_domain: str, n: int = 2) -> List[str]:
@@ -607,6 +635,9 @@ def http_try_isbn(target_isbn: str, base_domain: str, marketplace: str, src: str
     url = f"{base_domain}/dp/{i10}"
     html = http_fetch_html(url)
     if not html:
+        return None
+    if skip_non_english(html):
+        _tl.isbn_lang_skip = True   # ye ISBN hi non-English hai
         return None
     try:
         parsed = parse_product_page_dom(html, url, marketplace, src)
@@ -872,9 +903,6 @@ def extract_box_set_individual_book_urls(html: str, base_domain: str, current_ur
         "#booksInThisSeries_feature_div a[href*='/dp/']",
         "#collections_feature_div a[href*='/dp/']",
         "#bundleV2_feature_div a[href*='/dp/']",
-        "[id*='series'] a[href*='/dp/']",
-        "[id*='box'] a[href*='/dp/']",
-        ".a-carousel a[href*='/dp/']",
     ]
     for sel in selectors:
         for a in soup.select(sel):
@@ -901,7 +929,81 @@ def detect_binding_label(binding_raw: str, title: str = "") -> str:
 def is_english(row) -> bool:
     """Sirf English books. Language page par na mile to row rakhi jati hai."""
     lang = clean_str(row.get("language")).lower()
-    return not row.get("_skip_lang") and not is_large_print_row(row) and (not lang or lang.startswith("english"))
+    if row.get("_any_lang"):   # ISBN section: language filter nahi
+        return not is_large_print_row(row)
+    if row.get("_skip_lang") or is_large_print_row(row):
+        return False
+    if is_non_english_text(row.get("title", "")) or is_non_english_text(row.get("binding", "")):
+        return False
+    if not lang:
+        return not bool(row.get("_strict_lang") or getattr(_tl, "strict_english", False))
+    return lang.startswith("english")
+
+
+_FOREIGN_EDITION_RE = re.compile(
+    r"\b(Spanish|German|French|Italian|Portuguese|Dutch|Japanese|Chinese|Korean|Arabic|Russian|Hindi|Polish|Turkish|Swedish)"
+    r"\s+Edition\b", re.I)
+
+
+
+_NON_ENGLISH_MARKERS_RE = re.compile(
+    r"\b(german|deutsch|korean|한국어|spanish|español|french|français|chinese|中文|简体|繁体|italian|italiano|"
+    r"portuguese|português|japanese|日本語|arabic|russian|hindi|polish|turkish|dutch|swedish|edition\s+française|"
+    r"edición|ausgabe|edizione)\b",
+    re.I,
+)
+
+def is_non_english_text(text: str) -> bool:
+    t = clean_str(text)
+    if not t:
+        return False
+    return bool(_FOREIGN_EDITION_RE.search(t) or _NON_ENGLISH_MARKERS_RE.search(t))
+
+def is_foreign_edition(text: str) -> bool:
+    """Title par hi "Spanish Edition" jaisa likha ho to page kholne/padhne ki zarurat nahi."""
+    return bool(_FOREIGN_EDITION_RE.search(text or ""))
+
+
+def quick_page_language(html: str) -> str:
+    """Sirf page ki Language padho (poora parse karne se pehle). "" = page par nahi mili."""
+    soup = BeautifulSoup(html or "", "lxml")
+    el = soup.select_one("#rpi-attribute-language .rpi-attribute-value")
+    if el:
+        return clean_str(el.get_text(" ", strip=True))
+    for row in soup.select("#detailBullets_feature_div li, [id^='productDetails'] tr, #prodDetails tr"):
+        txt = clean_str(re.sub("[\u200e\u200f]", "", row.get_text(" ", strip=True)))
+        m = re.match(r"Language\s*:?\s*(.+)$", txt, re.I)
+        if m:
+            return clean_str(m.group(1))
+    return ""
+
+
+def skip_non_english(html: str) -> bool:
+    """True = is binding ko turant chhodo (language mili aur English nahi hai)."""
+    soup = BeautifulSoup(html or "", "lxml")
+    head = " ".join(e.get_text(" ", strip=True) for e in soup.select("#productTitle, #productSubtitle, #bylineInfo"))
+    if is_non_english_text(head):
+        _tl.skipped_lang = True
+        update_progress(status_msg="Skip binding (non-English edition)")
+        return True
+    lang = quick_page_language(html)
+    if lang and not lang.lower().startswith("english"):
+        _tl.skipped_lang = True
+        update_progress(status_msg=f"Skip binding (language: {lang})")
+        return True
+    if not lang and getattr(_tl, "strict_english", False):
+        _tl.skipped_lang = True
+        update_progress(status_msg="Skip binding (missing language in strict mode)")
+        return True
+    return False
+    _tl.skipped_lang = True
+    update_progress(status_msg=f"Skip binding (language: {lang})")
+    return True
+
+
+def _binding_rank(text: str) -> int:
+    low = strip_amount_from_binding(text).lower()
+    return next((i for i, p in enumerate(PRIORITY_BINDINGS) if p in low), len(PRIORITY_BINDINGS))
 
 
 class _EnglishRows(list):
@@ -1119,7 +1221,7 @@ def ensure_us_location(page, domain_or_url: str = "") -> bool:
             if _stopped():
                 return False
             set_amazon_com_pincode(page, zip_code)
-            page.reload(wait_until="domcontentloaded", timeout=45000)
+            page.reload(wait_until="domcontentloaded", timeout=30000)
             if zip_code in _deliver_to(page):
                 return True
     except Exception as e:
@@ -1191,6 +1293,7 @@ def has_human_captcha_challenge(page, html: str) -> bool:
 def wait_if_captcha_present(page):
     html = page.content()
     if has_human_captcha_challenge(page, html):
+        _tl.deadline = None   # aap solve kar rahe ho: time limit nahi
         update_progress(
             captcha_paused=True,
             captcha_confirmed_resume=False,
@@ -1234,7 +1337,16 @@ def human_pace_pause(reason: str = "Pacing between searches"):
     nap(delay)
 
 
-def safe_goto_url(page, url: str, max_retries: int = 4, allow_multi_tab: bool = False) -> bool:
+def _book_timer(on: bool = True):
+    _tl.deadline = time.time() + BOOK_LIMIT if on else None
+
+
+def safe_goto_url(page, url: str, max_retries: int = 2, allow_multi_tab: bool = False) -> bool:
+    if page.is_closed():
+        raise RuntimeError("Browser band ho gaya")
+    if getattr(_tl, "deadline", None) and time.time() > _tl.deadline:
+        update_progress(status_msg=f"Book par {BOOK_LIMIT} sec ho gaye, aage badh raha hoon")
+        return False
     if not allow_multi_tab:
         force_single_tab(page)
     for attempt in range(max_retries):
@@ -1394,6 +1506,27 @@ def price_fallback(soup: BeautifulSoup, html: str, url: str, binding_label: str,
     return ""
 
 
+def buy_box_price_el(soup: BeautifulSoup):
+    """Buy box ka current price. Naye layout me .a-offscreen khali hota hai, tab whole+fraction jodo."""
+    for box in ("#corePriceDisplay_desktop_feature_div .priceToPay", "#corePrice_feature_div .a-price:not(.a-text-price)",
+                "#apex_desktop .apexPriceToPay", "#apex_desktop .priceToPay", "#newAccordionRow_0 .a-price:not(.a-text-price)",
+                "#buybox .a-price:not(.a-text-price)"):
+        el = soup.select_one(box)
+        if not el:
+            continue
+        off = el.select_one(".a-offscreen")
+        if off and re.search(r"\d", off.get_text()):
+            return off
+        whole, frac = el.select_one(".a-price-whole"), el.select_one(".a-price-fraction")
+        if whole:
+            sym = el.select_one(".a-price-symbol")
+            num = re.sub(r"[^\d,]", "", whole.get_text()) + ("." + frac.get_text().strip() if frac else "")
+            tag = soup.new_tag("span")
+            tag.string = (sym.get_text().strip() if sym else "") + num
+            return tag
+    return None
+
+
 def parse_product_page_dom(html: str, url: str, marketplace: str, source_tag: str = "") -> Optional[Dict[str, Any]]:
     soup = BeautifulSoup(html, "lxml")
 
@@ -1453,7 +1586,7 @@ def parse_product_page_dom(html: str, url: str, marketplace: str, source_tag: st
     if not binding_clean:
         return None
 
-    price_el = (
+    price_el = buy_box_price_el(soup) or (
         soup.select_one("#corePrice_feature_div .a-offscreen")
         or soup.select_one("#corePriceDisplay_desktop_feature_div .a-offscreen")
         or soup.select_one("#twister-plus-price-data-price")
@@ -1711,6 +1844,8 @@ def extract_all_visible_bindings_from_current_page(
     include_all_bindings: bool = False,
     allow_multi_tab: bool = False,
     on_row=None,
+    expand_box_set: bool = False,
+    allow_kindle: bool = False,
 ) -> List[Dict[str, Any]]:
     priority_rows: List[Dict[str, Any]] = []
     kindle_rows: List[Dict[str, Any]] = []
@@ -1727,11 +1862,12 @@ def extract_all_visible_bindings_from_current_page(
     start_url = page.url.split("?")[0]
     reveal_binding_slider(page)
     html_start = page.content()
-    first_parsed = parse_product_page_dom(html_start, start_url, marketplace, source_tag)
+    # 1) language pehle: English nahi to is binding ka data nahi, seedha agli binding
+    first_skipped = skip_non_english(html_start)
+    first_parsed = None if first_skipped else parse_product_page_dom(html_start, start_url, marketplace, source_tag)
     if first_parsed and not is_english(first_parsed):
         _tl.skipped_lang = True
-        update_progress(status_msg=f"Skip (language: {first_parsed.get('language')})")
-        return []
+        first_parsed, first_skipped = None, True
     if first_parsed:
         cls = classify_binding_priority(first_parsed.get("binding", ""))
         row_clean = apply_selected_fields_to_row(first_parsed, selected_fields)
@@ -1745,7 +1881,7 @@ def extract_all_visible_bindings_from_current_page(
 
     priority_urls: List[str] = []
     kindle_urls: List[str] = []
-    for txt, full in discover_binding_candidates(html_start, base_domain):
+    for txt, full in sorted(discover_binding_candidates(html_start, base_domain), key=lambda c: _binding_rank(c[0])):
         full = full.split("?")[0]
         cls = classify_binding_priority(txt)
         if cls == "skip" and not include_all_bindings:
@@ -1764,8 +1900,11 @@ def extract_all_visible_bindings_from_current_page(
         update_progress(status_msg=f"Priority binding {idx_b+1}/{len(priority_urls)}...")
         if not safe_goto_url(page, b_url, allow_multi_tab=allow_multi_tab):
             continue
-        parsed = parse_product_page_dom(page.content(), b_url, marketplace, source_tag)
-        if parsed:
+        html_b = page.content()
+        if skip_non_english(html_b):
+            continue
+        parsed = parse_product_page_dom(html_b, b_url, marketplace, source_tag)
+        if parsed and is_english(parsed):
             priority_rows.append(apply_selected_fields_to_row(parsed, selected_fields))
             if on_row:
                 on_row(priority_rows[-1])
@@ -1776,25 +1915,33 @@ def extract_all_visible_bindings_from_current_page(
                 continue
             seen_urls.add(k_url)
             if safe_goto_url(page, k_url, allow_multi_tab=allow_multi_tab):
-                parsed = parse_product_page_dom(page.content(), k_url, marketplace, source_tag)
-                if parsed:
+                html_k = page.content()
+                if skip_non_english(html_k):
+                    continue
+                parsed = parse_product_page_dom(html_k, k_url, marketplace, source_tag)
+                if parsed and is_english(parsed):
                     kindle_rows.append(apply_selected_fields_to_row(parsed, selected_fields))
         final_rows = priority_rows + kindle_rows
     else:
-        if not priority_rows and not kindle_rows and kindle_urls:
-            k_url = kindle_urls[0]
-            seen_urls.add(k_url)
-            update_progress(status_msg="No Hardcover/Paperback/Board Book found — picking Kindle fallback...")
-            if safe_goto_url(page, k_url, allow_multi_tab=allow_multi_tab):
-                parsed = parse_product_page_dom(page.content(), k_url, marketplace, source_tag)
-                if parsed:
+        if not priority_rows and not kindle_rows:
+            for k_url in (kindle_urls if allow_kindle else []):
+                if _stopped():
+                    break
+                seen_urls.add(k_url)
+                update_progress(status_msg="No Hardcover/Paperback/Board Book found — picking Kindle fallback...")
+                if not safe_goto_url(page, k_url, allow_multi_tab=allow_multi_tab):
+                    continue
+                html_k = page.content()
+                if skip_non_english(html_k):
+                    continue
+                parsed = parse_product_page_dom(html_k, k_url, marketplace, source_tag)
+                if parsed and is_english(parsed):
                     kindle_rows.append(apply_selected_fields_to_row(parsed, selected_fields))
+                    break
         final_rows = priority_rows if priority_rows else kindle_rows
-        if not final_rows and first_parsed:
-            final_rows = [apply_selected_fields_to_row(first_parsed, selected_fields)]
 
     box_title = first_parsed["title"] if first_parsed else ""
-    if is_box_set_product(box_title, html_start):
+    if expand_box_set and is_box_set_product(box_title, html_start):
         book_links = extract_box_set_individual_book_urls(html_start, base_domain, start_url)
         for bk_idx, bk_url in enumerate(book_links):
             if _stopped():
@@ -1803,6 +1950,7 @@ def extract_all_visible_bindings_from_current_page(
                 continue
             seen_urls.add(bk_url)
             update_progress(status_msg=f"Box set book {bk_idx+1}/{len(book_links)}...")
+            _book_timer()
             if not safe_goto_url(page, bk_url):
                 continue
             bk_rows = extract_all_visible_bindings_from_current_page(
@@ -1944,6 +2092,157 @@ def slide_and_harvest_carousel_books(page, base_domain: str, collected: List[str
     return collected
 
 
+def is_bestseller_url(u: str) -> bool:
+    return bool(re.search(r"/(gp/)?(best-?sellers|zgbs)\b|/zgbs/|/gp/bestsellers", u or "", re.I))
+
+
+def _done_asins_of(entry) -> set:
+    return set(a for a in str(entry.get("skip_asins") or "").split(",") if a)
+
+
+MAX_SLIDES = 5   # ek slider par "Next" zyada se zyada itni baar
+_CAROUSEL_SEL = "div.a-carousel-container"
+_NEXT_SEL = "a.a-carousel-goto-nextpage, [class*='carousel'] button[aria-label*='Next' i]"
+
+
+def fixed_page_links(html: str, base_domain: str) -> List[str]:
+    """Page/slider ke book links, sponsored aur header/footer/history hata kar. ASIN se unique."""
+    soup = BeautifulSoup(html or "", "lxml")
+    for el in soup.select("header, #navbar, #nav-belt, #navFooter, footer, #rhf, .AdHolder, "
+                          "[data-component-type='sp-sponsored-result'], [class*='sponsored' i]"):
+        el.decompose()
+    out, seen = [], set()
+    for a in soup.select("a[href*='/dp/'], a[href*='/gp/product/']"):
+        href = a.get("href", "")
+        m = re.search(r"/(?:dp|gp/product)/([A-Z0-9]{10})", href)
+        if m and "/sspa/" not in href and m.group(1) not in seen:
+            seen.add(m.group(1))
+            out.append(f"{base_domain}/dp/{m.group(1)}")
+    return out
+
+
+def harvest_sliders(page, base_domain: str, foreign: Optional[set] = None) -> List[str]:
+    """Har slider ko max MAX_SLIDES baar aage badhao. Koi nayi book na aaye (loop) to turant agla slider."""
+    import link_binding
+    found: Dict[str, None] = {}
+    try:
+        boxes = page.locator(_CAROUSEL_SEL)
+        total = min(boxes.count(), 60)
+    except Exception:
+        return []
+    for i in range(total):
+        if _stopped():
+            break
+        try:
+            box = boxes.nth(i)
+            box.scroll_into_view_if_needed(timeout=3000)
+            inner = box.inner_html(timeout=3000)
+            mine = set(fixed_page_links(inner, base_domain))
+            if foreign is not None:
+                foreign.update(link_binding.foreign_hint_asins(inner))
+            found.update(dict.fromkeys(sorted(mine)))
+            for _ in range(MAX_SLIDES):
+                nxt = box.locator(_NEXT_SEL).first
+                if not nxt.count() or not nxt.is_visible():
+                    break
+                nxt.click(timeout=2000)
+                page.wait_for_timeout(int(spd(900)))
+                inner = box.inner_html(timeout=3000)
+                now = fixed_page_links(inner, base_domain)
+                if foreign is not None:
+                    foreign.update(link_binding.foreign_hint_asins(inner))
+                new = [u for u in now if u not in mine]
+                if not new:
+                    break   # wahi books dobara = slider ghoom gaya
+                mine.update(new)
+                found.update(dict.fromkeys(new))
+        except Exception:
+            continue   # kharab slider par atakna nahi
+    return list(found)
+
+
+def scroll_whole_page(page):
+    """Neeche tak scroll (lazy load). Height badalna band = ruk jao; max 25 baar."""
+    last = -1
+    for _ in range(25):
+        try:
+            page.mouse.wheel(0, 2500)
+            page.wait_for_timeout(int(spd(500)))
+            at = page.evaluate("() => [document.body.scrollHeight, window.scrollY + window.innerHeight]")
+        except Exception:
+            return
+        if at[0] == last and at[1] >= at[0] - 50:
+            return
+        last = at[0]
+
+
+def fixed_source_page_url(source: Dict[str, Any], page_no: int) -> str:
+    if page_no <= 1:
+        return source["url"]
+    key = "pg" if source["type"] == "best" else "page"
+    return source["url"] + ("&" if "?" in source["url"] else "?") + f"{key}={page_no}"
+
+
+def run_fixed_link_source(page, source, done_asins, selected_fields, add_rows):
+    """Excel wale fixed source: books jama karo (slider pehle, phir baaki), har book ek hi baar."""
+    import link_binding
+    base, mkt = "https://www.amazon.com", "amazon.com"
+    foreign: set = set()   # listing par hi "French Edition" jaisa dikha -> kholna nahi
+    seen = set(done_asins)
+    number = 0
+    for page_no in range(1, source["pages"] + 1):
+        _book_timer(False)
+        if _stopped() or not safe_goto_url(page, fixed_source_page_url(source, page_no)):
+            break
+        scroll_whole_page(page)
+        foreign.update(link_binding.foreign_hint_asins(page.content()))
+        if source["type"] == "search":
+            urls = organic_search_urls(page.content(), base, 100, books_only=True)
+        elif source["type"] == "best":
+            grid = BeautifulSoup(page.content(), "lxml").select("#gridItemRoot")
+            urls = fixed_page_links("".join(map(str, grid)), base)
+        else:
+            urls = harvest_sliders(page, base, foreign)
+            urls += [u for u in fixed_page_links(page.content(), base) if u not in urls]
+        todo = [u for u in urls if _asin(u) not in seen]
+        if not todo:
+            break
+        for i, book_url in enumerate(todo, start=1):
+            if _stopped():
+                return number
+            if _asin(book_url) in seen:
+                continue   # is book ki doosri binding se ho chuki
+            seen.add(_asin(book_url))
+            if _asin(book_url) in foreign or is_learned_skip(book_url):
+                continue
+            _tl.skipped_lang = False
+            update_progress(current_item=f"{source['name']} [page {page_no}: book {i}/{len(todo)}]")
+            _book_timer()
+            try:
+                if not safe_goto_url(page, book_url):
+                    continue
+                rows, family = link_binding.extract_link_book(page, book_url, source["name"])
+                seen.update(family)   # isi book ki doosri binding listing me ho to dobara nahi
+                learn_skip(book_url, rows)
+            except Exception as exc:
+                if page.is_closed():
+                    raise
+                update_progress(status_msg=f"Book chhodi (error): {exc}")
+                continue
+            rows = [r for r in rows if r.get("asin") not in done_asins]   # Hard Refresh: row dobara nahi
+            if rows:
+                number += 1
+                for r in rows:
+                    seen.add(r.get("asin") or _asin(r.get("url", "")))
+                    r = apply_selected_fields_to_row(r, selected_fields)
+                    r.pop("_skip_lang", None)
+                    r["_any_lang"] = True
+                    r.update(priority=number, search_source=source["name"], marketplace=mkt, currency="USD")
+                    add_rows([r])
+            time.sleep(spd(random.uniform(1.0, 2.0)))
+    return number
+
+
 def build_page_url(current_url: str, next_page_num: int, soup: BeautifulSoup, base_domain: str) -> Optional[str]:
     next_el = soup.select_one("a.s-pagination-next:not(.s-pagination-disabled), li.a-last:not(.a-disabled) a, a[aria-label*='Next']")
     if next_el and next_el.get("href"):
@@ -1953,7 +2252,12 @@ def build_page_url(current_url: str, next_page_num: int, soup: BeautifulSoup, ba
 
     parsed = urlparse(current_url)
     qs = parse_qs(parsed.query)
-    qs["page"] = [str(next_page_num)]
+    if is_bestseller_url(current_url):
+        if next_page_num > 2:      # Amazon bestseller list = 2 page (Top 100)
+            return None
+        qs["pg"] = [str(next_page_num)]   # bestseller "page" nahi, "pg" samajhta hai
+    else:
+        qs["page"] = [str(next_page_num)]
     new_query = urlencode(qs, doseq=True)
     return urlunparse(parsed._replace(query=new_query))
 
@@ -1968,6 +2272,7 @@ def _own_profile() -> str:
     return "extractor" if not slot else f"extractor_{slot}"
 
 
+BOOK_LIMIT = 90
 CACHE_EVERY = 30   # itni books/items ke baad browser restart + cache saaf
 _CKPT_LOCK = threading.Lock()
 
@@ -1999,6 +2304,48 @@ def should_relaunch_for_visibility() -> Optional[bool]:
             PROGRESS_STATE["visibility_toggle_requested"] = False
             return bool(PROGRESS_STATE.get("headless", False))
     return None
+
+
+# ---- Auto learning (Link + Top N): jo book non-English nikli use yaad rakho, agli baar mat kholo ----
+LEARN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "learned_skips.json")
+LEARN_DAYS = 30
+_LEARN_LOCK = threading.Lock()
+
+
+def _learned() -> Dict[str, float]:
+    try:
+        with open(LEARN_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return {k: v for k, v in data.items() if time.time() - v < LEARN_DAYS * 86400}
+    except Exception:
+        return {}
+
+
+def is_learned_skip(url: str) -> bool:
+    return _asin(url) in _learned()
+
+
+def learn_skip(url: str, rows) -> None:
+    """Sirf tab yaad rakho jab language ki wajah se kuch nahi mila (load fail / timeout nahi)."""
+    deadline = getattr(_tl, "deadline", None)
+    if rows or not _asin(url) or not getattr(_tl, "skipped_lang", False) or _stopped() or (deadline and time.time() > deadline):
+        return
+    with _LEARN_LOCK:
+        data = _learned()
+        data[_asin(url)] = time.time()
+        try:
+            with open(LEARN_FILE, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+        except Exception:
+            pass
+
+
+def title_author_match(query: str, page_text: str) -> bool:
+    """Query (title + author) ke kam se kam 80% shabd page ke title/author me hone chahiye."""
+    skip = {"a", "an", "the", "of", "and", "by"}
+    want = set(re.findall(r"\w+", query.lower())) - skip
+    have = set(re.findall(r"\w+", page_text.lower()))
+    return bool(want) and len(want & have) >= 0.8 * len(want)
 
 
 def run_extraction_worker(
@@ -2062,7 +2409,7 @@ def run_extraction_worker(
 
             def _flush_pending(reason: str = "no rows found"):
                 ent = _pending["entry"]
-                if ent is not None and len(extracted_all) == _pending["before"]:
+                if ent is not None and len(extracted_all) == _pending["before"] and not getattr(_tl, "skipped_lang", False):
                     failed_list.append({**{k: ent.get(k) for k in ("mode", "query", "source", "top_n", "max_pages") if ent.get(k) is not None}, "reason": reason})
                     update_progress(failed_items=list(failed_list))
                 _pending["entry"] = None
@@ -2071,6 +2418,7 @@ def run_extraction_worker(
             for idx, entry in enumerate(items):
                 _n_fail0 = len(failed_list)
                 _flush_pending()
+                _tl.skipped_lang = False
                 if len(failed_list) > _n_fail0 and _tl.proxy and load_settings().get("rotate_on_fail"):
                     _need_rotate = True     # last item found nothing -> maybe this IP is throttled
                 if _stopped():
@@ -2130,294 +2478,211 @@ def run_extraction_worker(
                     status_msg=f"[{idx+1}/{len(items)}] ({item_mode}) Processing '{q}' in {b_name}...",
                 )
 
-                if item_mode == "isbn":
-                    target_isbn = clean_isbn(q)
-                    search_url = f"{base_domain}/s?k={quote_plus(target_isbn)}&i=stripbooks"
-                    matched_item = None
-
-                    if _http_first_on():
-                        matched_item = http_try_isbn(target_isbn, base_domain, marketplace, src, selected_fields)
-                        HTTP_STATS["hit" if matched_item else "fallback"] += 1
-                        if matched_item:
-                            update_progress(status_msg=f"⚡ HTTP hit ({HTTP_STATS['hit']} hit / {HTTP_STATS['fallback']} browser fallback)")
-
-                    if not matched_item and _speed() < 1.0:
-                        _i10 = target_isbn if len(target_isbn) == 10 else isbn13_to_10(target_isbn)
-                        if _i10 and safe_goto_url(page, f"{base_domain}/dp/{_i10}"):
-                            for parsed in extract_all_visible_bindings_from_current_page(
-                                page, base_domain, marketplace, src, selected_fields
-                            ):
-                                if isbns_match(target_isbn, parsed["isbn10"], parsed["isbn13"], parsed["isbn10"]):
-                                    matched_item = parsed
-                                    break
-
-                    if not matched_item and safe_goto_url(page, search_url):
-                        result_cards = page.locator("div[data-component-type='s-search-result']")
-                        card_count = min(5, result_cards.count())
-
-                        for c_idx in range(card_count):
-                            if c_idx > 0:
-                                if not safe_goto_url(page, search_url):
-                                    break
-                                result_cards = page.locator("div[data-component-type='s-search-result']")
-
-                            card = result_cards.nth(c_idx)
-                            opened_url = click_title_and_open_product(page, card, base_domain)
-                            if not opened_url:
-                                continue
-
-                            binding_rows = extract_all_visible_bindings_from_current_page(
-                                page, base_domain, marketplace, src, selected_fields
-                            )
-                            for parsed in binding_rows:
-                                if isbns_match(target_isbn, parsed["isbn10"], parsed["isbn13"], parsed["isbn10"]):
-                                    matched_item = parsed
-                                    break
-                            if matched_item:
-                                break
-
-                    row_to_add = apply_selected_fields_to_row(
-                        matched_item or make_not_found_row(target_isbn, marketplace, src, search_url),
-                        selected_fields,
-                    )
-                    extracted_all.append(row_to_add)
-                    save_checkpoint_rows([row_to_add])
-                    update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
-
-                elif item_mode == "link":
-                    start_url = q if q.startswith("http") else "https://" + q
-                    parsed_u = urlparse(start_url)
-                    link_host = parsed_u.netloc.lower() or marketplace
-                    link_domain = f"{parsed_u.scheme or 'https'}://{parsed_u.netloc}" if parsed_u.netloc else base_domain
-
-                    pages_to_crawl = max(1, min(25, item_pages))
-                    current_page_url = start_url
-
-                    _link_done = False
-                    if _http_first_on() and re.search(r"/(?:dp|gp/product)/[A-Z0-9]{10}", start_url):
-                        _hr = http_extract_bindings(start_url, link_domain, link_host, src, selected_fields)
-                        HTTP_STATS["hit" if _hr else "fallback"] += 1
-                        if _hr:
-                            extracted_all.extend(_hr)
-                            save_checkpoint_rows(_hr)
-                            update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all),
-                                            status_msg=f"⚡ HTTP hit ({HTTP_STATS['hit']} hit / {HTTP_STATS['fallback']} browser fallback)")
-                            _link_done = True
-
-                    for pg_num in range(1, pages_to_crawl + 1):
-                        if _link_done:
-                            break
-                        if not safe_goto_url(page, current_page_url):
-                            break
-
-                        for _ in range(6 if _speed() >= 1.0 else 3):
-                            page.mouse.wheel(0, 1500)
-                            page.wait_for_timeout(int(spd(600)))
-
-                        html_now = page.content()
-                        soup = BeautifulSoup(html_now, "lxml")
-
-                        if soup.select_one("#productTitle") or soup.select_one("#ebooksProductTitle"):
-                            binding_rows = extract_all_visible_bindings_from_current_page(
-                                page, link_domain, link_host, src, selected_fields
-                            )
-                            if binding_rows:
-                                extracted_all.extend(binding_rows)
-                                save_checkpoint_rows(binding_rows)
-                                update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
-                            break
-
-                        book_urls = extract_book_urls_from_listing_html(html_now, link_domain)
-                        book_urls = slide_and_harvest_carousel_books(page, link_domain, book_urls)
-
-                        _prev_http = False
-                        for b_idx, book_url in enumerate(book_urls):
-                            if b_idx > 0:
-                                time.sleep(random.uniform(0.4, 1.0) if _prev_http else spd(random.uniform(2.0, 4.5)))
-                            binding_rows = None
-                            if _http_first_on():
-                                binding_rows = http_extract_bindings(book_url, link_domain, link_host, src, selected_fields)
-                                HTTP_STATS["hit" if binding_rows else "fallback"] += 1
-                            _prev_http = bool(binding_rows)
-                            if binding_rows is None:
-                                if not safe_goto_url(page, book_url):
-                                    continue
-                                binding_rows = extract_all_visible_bindings_from_current_page(
-                                    page, link_domain, link_host, src, selected_fields
-                                )
-                            if binding_rows:
-                                extracted_all.extend(binding_rows)
-                                save_checkpoint_rows(binding_rows)
-                                update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
-
-                        if pg_num < pages_to_crawl:
-                            next_u = build_page_url(current_page_url, pg_num + 1, soup, link_domain)
-                            if next_u and next_u != current_page_url:
-                                current_page_url = next_u
-                            else:
-                                break
-
-                elif item_mode == "title_author":
-                    search_url = f"{base_domain}/s?k={quote_plus(q)}&i=stripbooks"
-                    _ta_done = False
-                    if _http_first_on():
-                        _urls = http_search_top_urls(search_url, base_domain, 2)
-                        _got = []
-                        for _i, _u in enumerate(_urls):
-                            if _i > 0:
-                                time.sleep(spd(random.uniform(0.4, 0.9)))
-                            _r = http_extract_bindings(_u, base_domain, marketplace, src, selected_fields)
-                            HTTP_STATS["hit" if _r else "fallback"] += 1
-                            if _r is None:  # this card needs the real browser
-                                if safe_goto_url(page, _u):
-                                    _r = extract_all_visible_bindings_from_current_page(page, base_domain, marketplace, src, selected_fields)
-                            _got += (_r or [])
-                        if _urls:
-                            _ta_done = True
-                            if _got:
-                                extracted_all.extend(_got)
-                                save_checkpoint_rows(_got)
-                                update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all),
-                                                status_msg=f"⚡ HTTP hit ({HTTP_STATS['hit']} hit / {HTTP_STATS['fallback']} browser fallback)")
-
-                    if not _ta_done and not safe_goto_url(page, search_url):
-                        update_progress(completed=idx + 1)
-                        continue
-
-                    result_cards = page.locator("div[data-component-type='s-search-result']")
-                    card_count = 0 if _ta_done else min(2, result_cards.count())
-
-                    for c_idx in range(card_count):
-                        if c_idx > 0:
-                            if not safe_goto_url(page, search_url):
-                                break
-                            result_cards = page.locator("div[data-component-type='s-search-result']")
-
-                        card = result_cards.nth(c_idx)
-                        opened_url = click_title_and_open_product(page, card, base_domain)
-                        if not opened_url:
-                            continue
-
-                        binding_rows = extract_all_visible_bindings_from_current_page(
-                            page, base_domain, marketplace, src, selected_fields
-                        )
-                        if binding_rows:
-                            extracted_all.extend(binding_rows)
-                            save_checkpoint_rows(binding_rows)
-                            update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
-
-                elif item_mode == "top_search":
-                    top_n = max(1, min(50, int(entry.get("top_n") or 5)))
-                    is_link = q.lower().startswith(("http://", "https://"))
-                    target_domain = urlparse(q).netloc.lower() if is_link else marketplace
-                    target_base = f"https://www.{target_domain}" if not target_domain.startswith("www.") else f"https://{target_domain}"
-                    is_amazon_target = "amazon." in target_domain
-
-                    if is_amazon_target and "amazon.com" in target_domain:
-                        safe_goto_url(page, target_base)
-                        ensure_us_location(page, target_domain)
-
-                    if is_link:
-                        prod_urls = [q.split("?")[0]]
-                    else:
-                        search_url = f"{target_base}/s?k={quote_plus(q)}&i=stripbooks"
-                        prod_urls = []
+                try:
+                    if item_mode == "isbn":
+                        _tl.strict_english = False
+                        target_isbn = clean_isbn(q)
+                        search_url = f"{base_domain}/s?k={quote_plus(target_isbn)}&i=stripbooks"
+                        matched_item = None
+                        _book_timer()
                         if safe_goto_url(page, search_url):
-                            try:
-                                for _ in range(3):   # lazy results load on scroll
-                                    page.mouse.wheel(0, 1500)
-                                    page.wait_for_timeout(int(spd(350)))
-                            except Exception:
-                                pass
-                            html_s = page.content()
-                            # ORGANIC only: sponsored cards + horizontal carousels (3rd-5th position) are skipped,
-                            # counting continues until top_n real results are collected
-                            prod_urls = organic_search_urls(html_s, target_base, top_n, is_box_set_query(q))
-                            if not prod_urls:
-                                prod_urls = extract_book_urls_from_listing_html(html_s, target_base)[:top_n]
-
-                    def _key(x):
-                        return (clean_isbn(x.get("asin") or x.get("isbn13") or x.get("isbn10") or ""),
-                                clean_str(x.get("title")).lower(), clean_str(x.get("binding")).lower())
-                    seen_keys = {_key(x) for x in extracted_all}
-
-                    start_book = int(entry.get("start_book") or 1)
-                    update_progress(done_books=start_book - 1, book_total=len(prod_urls))
-                    for book_rank, p_url in enumerate(prod_urls, start=1):
-                        if _stopped():
-                            break
-                        if book_rank < start_book:
-                            continue   # Hard Refresh: ho chuki books skip
-                        update_progress(current_item=f"{q} [Book {book_rank}/{len(prod_urls)}]",
-                                        status_msg=f"Book #{book_rank} khol raha hoon...")
-                        seq = [0]
-
-                        def _add(r):   # har binding milte hi table + checkpoint me
-                            r["marketplace"] = target_domain
-                            r["currency"] = "INR" if "amazon.in" in target_domain else "USD"
-                            r["asin"] = r.get("asin") or _asin(r.get("url", ""))
-                            if not is_english(r) or _key(r) in seen_keys:
-                                return
-                            seen_keys.add(_key(r))
-                            seq[0] += 1
-                            r.update(priority=book_rank, sequence_no=seq[0], search_source=q)
-                            extracted_all.append(r)
-                            save_checkpoint_rows([r])
+                            top = organic_search_urls(page.content(), base_domain, 1, True, skip_foreign=False)
+                            if top and safe_goto_url(page, top[0]):
+                                reveal_binding_slider(page)
+                                html0 = page.content()
+                                others = [u for t, u in discover_binding_candidates(html0, base_domain)
+                                          if not is_large_print_or_blocked(t) and "kindle" not in t.lower()]
+                                for u in dict.fromkeys([top[0]] + [x.split("?")[0] for x in others]):
+                                    if u != top[0] and (_stopped() or _asin(u) == _asin(top[0]) or not safe_goto_url(page, u)):
+                                        continue
+                                    got = parse_product_page_dom(page.content(), u, marketplace, src)
+                                    if got and not is_large_print_row(got) and isbns_match(target_isbn, got["isbn10"], got["isbn13"], got["isbn10"]):
+                                        matched_item = got
+                                        break
+                        if not _stopped():
+                            row = apply_selected_fields_to_row(
+                                matched_item or make_not_found_row(target_isbn, marketplace, src, search_url), selected_fields)
+                            row.pop("_skip_lang", None)
+                            row["_any_lang"] = True
+                            extracted_all.append(row)
+                            save_checkpoint_rows([row])
                             update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
 
-                        _tl.skipped_lang = False
-                        binding_rows = []
-                        for _try in range(2):
-                            try:
-                                if safe_goto_url(page, p_url, max_retries=3):
-                                    if is_amazon_target:
-                                        binding_rows = extract_all_visible_bindings_from_current_page(
-                                            page, target_base, target_domain, src, selected_fields, on_row=_add)
-                                    else:
-                                        g_row = parse_generic_book_page(page.content(), p_url, src)
-                                        binding_rows = [g_row] if g_row else []
-                            except Exception as e:
-                                update_progress(last_error=str(e))
-                            if binding_rows or seq[0] or _tl.skipped_lang or _stopped():
-                                break
-                        if not (binding_rows or seq[0] or _tl.skipped_lang or _stopped()):
-                            m_a0 = re.search(r"/(?:dp|gp/product|gp/aw/d)/([A-Z0-9]{10})", p_url)
-                            asin0 = m_a0.group(1) if m_a0 else ""
-                            binding_rows = [{
-                                "isbn13": "",
-                                "isbn10": asin0,
-                                "title": f"Book #{book_rank} (Partial/Kindle)",
-                                "author": "",
-                                "publisher": "",
-                                "pub_date": "",
-                                "binding": "Kindle / Available",
-                                "language": "",
-                                "sales_rank": "",
-                                "currency": "INR" if "amazon.in" in target_domain else "USD",
-                                "price": "",
-                                "pages": "",
-                                "weight": "",
-                                "marketplace": target_domain,
-                                "url": p_url,
-                                "source": src,
-                                "asin": asin0,
-                                "collection_url": "",
-                                "collection_count": "",
-                                "dimensions": "",
-                                "shipper": "",
-                                "seller": "",
-                                "mrp": "",
-                            }]
-                        for r in binding_rows:
-                            _add(r)
-                        if not _stopped():
-                            update_progress(done_books=book_rank)
-                        if book_rank % CACHE_EVERY == 0 and book_rank < len(prod_urls) and not _stopped():
-                            close_browser_session(session)
-                            clean_profile_cache(_own_profile())
-                            session, page, _ = launch_browser_session(p, b_name, _psuffix, headless=cur_headless)
-                            force_single_tab(page)
+                    elif item_mode == "link" and find_source(q):
+                        _tl.strict_english = True
+                        def _add_fixed(rows):
+                            for r in rows:
+                                r["asin"] = r.get("asin") or _asin(r.get("url", ""))
+                                r["sequence_no"] = len(extracted_all) + 1
+                                extracted_all.append(r)
+                                save_checkpoint_rows([r])
+                            update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
+
+                        run_fixed_link_source(page, find_source(q), _done_asins_of(entry), selected_fields, _add_fixed)
+
+                    elif item_mode == "link":
+                        failed_list.append({"mode": "link", "query": q, "reason": "Sirf dropdown wale fixed sources chalte hain"})
+                        update_progress(failed_items=list(failed_list))
+                        _pending["entry"] = None
+
+                    elif item_mode == "title_author":
+                        _tl.strict_english = True
+                        search_url = f"{base_domain}/s?k={quote_plus(q)}&i=stripbooks"
+                        rows = []
+                        _book_timer()
+                        if safe_goto_url(page, search_url):
+                            top = organic_search_urls(page.content(), base_domain, 1, True, books_only=True)
+                            if top and safe_goto_url(page, top[0]):
+                                soup = BeautifulSoup(page.content(), "lxml")
+                                seen_text = " ".join(e.get_text(" ", strip=True) for e in soup.select("#productTitle, #bylineInfo"))
+                                if title_author_match(q, seen_text):
+                                    rows = extract_all_visible_bindings_from_current_page(
+                                        page, base_domain, marketplace, src, selected_fields, expand_box_set=True)
+                        if not rows and not _stopped():
+                            nf = apply_selected_fields_to_row(make_not_found_row("", marketplace, src, search_url), selected_fields)
+                            nf["title"] = f"Not Found: {q}"
+                            rows = [nf]
+                        extracted_all.extend(rows)
+                        save_checkpoint_rows(rows)
+                        update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
+
+                    elif item_mode == "top_search":
+                        _tl.strict_english = True
+                        top_n = max(1, min(50, int(entry.get("top_n") or 5)))
+                        is_link = q.lower().startswith(("http://", "https://"))
+                        target_domain = urlparse(q).netloc.lower() if is_link else marketplace
+                        target_base = f"https://www.{target_domain}" if not target_domain.startswith("www.") else f"https://{target_domain}"
+                        is_amazon_target = "amazon." in target_domain
+
+                        if is_amazon_target and "amazon.com" in target_domain:
+                            safe_goto_url(page, target_base)
                             ensure_us_location(page, target_domain)
+
+                        if is_link:
+                            prod_urls = [q.split("?")[0]]
+                        else:
+                            search_url = f"{target_base}/s?k={quote_plus(q)}"   # normal browser jaisa (All category)
+                            prod_urls = []
+                            if safe_goto_url(page, search_url):
+                                try:
+                                    for _ in range(3):   # lazy results load on scroll
+                                        page.mouse.wheel(0, 1500)
+                                        page.wait_for_timeout(int(spd(350)))
+                                except Exception:
+                                    pass
+                                html_s = page.content()
+                                # ORGANIC only: sponsored cards + horizontal carousels (3rd-5th position) are skipped,
+                                # counting continues until top_n real results are collected
+                                prod_urls = organic_search_urls(html_s, target_base, 60, True,
+                                                                books_only=is_amazon_target)   # poora page (spare books)
+                                if not prod_urls and not is_amazon_target:
+                                    prod_urls = extract_book_urls_from_listing_html(html_s, target_base)
+
+                        def _key(x):
+                            return (clean_isbn(x.get("asin") or x.get("isbn13") or x.get("isbn10") or ""),
+                                    clean_str(x.get("title")).lower(), clean_str(x.get("binding")).lower())
+                        seen_keys = {_key(x) for x in extracted_all}
+
+                        start_book = int(entry.get("start_book") or 1)
+                        counted = start_book - 1   # sirf English books ginti me
+                        done_asins = _done_asins_of(entry) if start_book > 1 else set()
+                        update_progress(done_books=counted, book_total=top_n)
+
+                        def _books():   # page ki books khatam ho aur ginti baaki ho to agla search page
+                            tried = set()
+                            for u in prod_urls:
+                                tried.add(u)
+                                yield u
+                            for page_no in range(2, 6):
+                                if is_link or not is_amazon_target or _stopped():
+                                    return
+                                _book_timer(False)
+                                if not safe_goto_url(page, f"{search_url}&page={page_no}"):
+                                    return
+                                more = organic_search_urls(page.content(), target_base, 60, True, books_only=True)
+                                more = [u for u in more if u not in tried]
+                                if not more:
+                                    return
+                                for u in more:
+                                    tried.add(u)
+                                    yield u
+
+                        opened = 0
+                        books = _books()
+                        while counted < top_n and not _stopped():
+                            p_url = next(books, None)
+                            if p_url is None:
+                                break
+                            if _asin(p_url) and _asin(p_url) in done_asins:
+                                continue   # Hard Refresh: ho chuki book dobara nahi
+                            if not is_link and is_learned_skip(p_url):
+                                continue
+                            opened += 1
+                            book_rank = counted + 1
+                            update_progress(current_item=f"{q} [Book {book_rank}/{top_n}]",
+                                            status_msg=f"Book #{book_rank} khol raha hoon...")
+                            seq = [0]
+
+                            def _add(r):   # har binding milte hi table + checkpoint me
+                                r["marketplace"] = target_domain
+                                r["currency"] = "INR" if "amazon.in" in target_domain else "USD"
+                                r["asin"] = r.get("asin") or _asin(r.get("url", ""))
+                                if not is_english(r) or _key(r) in seen_keys:
+                                    return
+                                seen_keys.add(_key(r))
+                                seq[0] += 1
+                                r.update(priority=book_rank, sequence_no=seq[0], search_source=q)
+                                extracted_all.append(r)
+                                save_checkpoint_rows([r])
+                                update_progress(extracted_rows=len(extracted_all), rows=list(extracted_all))
+
+                            _tl.skipped_lang = False
+                            binding_rows = []
+                            for _try in range(2):
+                                _book_timer()
+                                try:
+                                    if safe_goto_url(page, p_url):
+                                        if is_amazon_target:
+                                            binding_rows = extract_all_visible_bindings_from_current_page(
+                                                page, target_base, target_domain, src, selected_fields, on_row=_add,
+                                                expand_box_set=False, allow_kindle=False)   # Top N: sirf yahi book + uski bindings
+                                        else:
+                                            g_row = parse_generic_book_page(page.content(), p_url, src)
+                                            binding_rows = [g_row] if g_row else []
+                                except Exception as e:
+                                    update_progress(last_error=str(e))
+                                if binding_rows or seq[0] or _tl.skipped_lang or _stopped():
+                                    break
+                            if not (binding_rows or seq[0] or _tl.skipped_lang or _stopped()):
+                                failed_list.append({"mode": "top_search", "query": p_url, "top_n": 1, "source": src, "reason": "page read nahi hua"})
+                                update_progress(failed_items=list(failed_list))
+                            for r in binding_rows:
+                                _add(r)
+                            if not seq[0]:
+                                learn_skip(p_url, binding_rows)
+                            if seq[0]:   # naya English data mila tabhi ginti; warna agli book yahi number legi
+                                counted += 1
+                                if not _stopped():
+                                    update_progress(done_books=counted)
+                            if opened % CACHE_EVERY == 0 and counted < top_n and not _stopped():
+                                close_browser_session(session)
+                                clean_profile_cache(_own_profile())
+                                session, page, _ = launch_browser_session(p, b_name, _psuffix, headless=cur_headless)
+                                force_single_tab(page)
+                                ensure_us_location(page, target_domain)
+
+                except Exception as e:
+                    failed_list.append({**(_pending["entry"] or {}), "reason": f"error: {str(e)[:100]}"})
+                    _pending["entry"] = None
+                    update_progress(failed_items=list(failed_list), last_error=str(e))
+                    try:
+                        close_browser_session(session)
+                    except Exception:
+                        pass
+                    session, page, _ = launch_browser_session(p, b_name, _psuffix, headless=cur_headless)
+                    force_single_tab(page)
+                    _zip_ready = False
+                _book_timer(False)
 
                 last_http_hit = HTTP_STATS["hit"] > _hits_before and HTTP_STATS["fallback"] == _fb_before
                 if not _stopped():

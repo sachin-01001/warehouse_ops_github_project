@@ -1,5 +1,11 @@
-{"t": "2026-12-22 05:16:44", "user": "admin", "action": "job_queued", "detail": "top_search amazon.com items=5"}
-{"t": "2026-12-22 05:16:44", "user": "admin", "action": "job_start", "detail": "top_search amazon.com items=5 slot=0"}
-{"t": "2026-12-22 05:28:24", "user": "admin", "action": "job_stop_by_user", "detail": "6b8a99ef"}
-{"t": "2026-12-22 05:28:33", "user": "admin", "action": "job_stop_by_user", "detail": "6b8a99ef"}
-{"t": "2026-12-22 05:31:55", "user": "admin", "action": "job_stop_by_user", "detail": "6b8a99ef"}
+{"t": "2026-12-23 00:59:03", "user": "admin", "action": "job_queued", "detail": "link amazon.com items=1"}
+{"t": "2026-12-23 00:59:03", "user": "admin", "action": "job_start", "detail": "link amazon.com items=1 slot=0"}
+{"t": "2026-12-23 02:50:29", "user": "admin", "action": "job_end", "detail": "rows=235 done=1/1"}
+{"t": "2026-12-23 05:39:44", "user": "admin", "action": "job_queued", "detail": "link amazon.com items=1"}
+{"t": "2026-12-23 05:39:44", "user": "admin", "action": "job_start", "detail": "link amazon.com items=1 slot=0"}
+{"t": "2026-12-23 06:16:00", "user": "admin", "action": "job_end", "detail": "rows=96 done=1/1"}
+{"t": "2026-12-23 06:27:15", "user": "admin", "action": "job_queued", "detail": "link amazon.com items=1"}
+{"t": "2026-12-23 06:27:15", "user": "admin", "action": "job_start", "detail": "link amazon.com items=1 slot=0"}
+{"t": "2026-12-23 07:01:28", "user": "admin", "action": "job_end", "detail": "rows=83 done=1/1"}
+{"t": "2026-12-23 07:16:10", "user": "admin", "action": "job_queued", "detail": "link amazon.com items=1"}
+{"t": "2026-12-23 07:16:10", "user": "admin", "action": "job_start", "detail": "link amazon.com items=1 slot=0"}
